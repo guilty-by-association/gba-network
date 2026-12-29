@@ -1,6 +1,7 @@
 import {regions} from '../../../lib/regions';
 import {NextResponse} from 'next/server';
 import {notifyDiscord} from '../../../lib/discord';
+import {validOrigin} from '../../../lib/origin.mjs';
 import {adminClient,hash,makeToken,usernameOf,alias,clean,validSource,prohibited,must} from '../../../lib/backend';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -30,7 +31,7 @@ async function run(req,{params}){
  try {
  const path=(await params).path.join('/'),method=req.method;
  const db=adminClient();
- if(method!=='GET'){const origin=req.headers.get('origin');const allowed=process.env.APP_ORIGIN||req.nextUrl.origin;if(origin!==allowed)return response({error:'Invalid origin.'},403);if(!req.headers.get('content-type')?.includes('application/json'))return response({error:'JSON required.'},415)}
+ if(method!=='GET'){const origin=req.headers.get('origin');if(!validOrigin(origin,req.headers.get('sec-fetch-site'),req.nextUrl.origin))return response({error:'Invalid origin.'},403);if(!req.headers.get('content-type')?.includes('application/json'))return response({error:'JSON required.'},415)}
  if(path==='session'&&method==='GET'){const p=await person(req,db);return response({signedIn:!!p,username:p?.username,admin:!!p?.admin,online:true,emailSignup:process.env.GBA_EMAIL_SIGNUP_ENABLED==='true'})}
  if(path==='map-pins'&&method==='GET'){
  const pins=await must(db.from('gba_map_pins').select('id,latitude,longitude,name,description,report_id,updated_at,gba_reports(title,published)').order('updated_at',{ascending:true}).limit(5000));
