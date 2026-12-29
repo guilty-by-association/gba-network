@@ -305,3 +305,23 @@ button:not(.primary):not(.boot-ready):not(.brand):hover{background-color:#000;co
 @media(prefers-reduced-motion:reduce){.boot-ready{animation:none}}
 .home-hub .primary{background:#000;color:#fff;border-color:#ddd}.home-hub .primary:hover{background:#fff;color:#000}
 .notification-control>.header-account{display:flex;align-items:center;gap:4px}
+
+/* GBA wordmark-inspired lettering and accessible monochrome controls. */
+@font-face{font-family:"Rock Salt";src:url('/fonts/RockSalt-Regular.ttf') format('truetype');font-display:swap;font-weight:400}
+.intro h1,.page h1,.hub-lead h2,.about h2{font-family:"Rock Salt",cursive;font-weight:400;font-style:normal;letter-spacing:-.07em;line-height:1.55}
+.intro h1{font-size:clamp(1.8rem,3.8vw,4.8rem);overflow-wrap:normal}.page h1{font-size:clamp(1.55rem,3.7vw,3.6rem);overflow-wrap:anywhere}.hub-lead h2,.about h2{font-size:clamp(1.3rem,2.2vw,2.2rem)}
+.navigation button{font-family:"Rock Salt",cursive;font-weight:400;font-style:normal;font-size:clamp(.85rem,1.4vw,1.35rem);letter-spacing:-.04em;line-height:1.6}
+.upgraded-boot .boot-inner{border-top:0}
+.boot .boot-enter,.boot .boot-enter:hover,.boot .boot-enter:focus-visible{background:#000!important;color:#fff;border-color:#fff}
+.boot .boot-enter.boot-ready{animation:enter-pulse 1.05s infinite}
+@keyframes enter-pulse{0%,100%{box-shadow:0 0 0 #fff;opacity:1}50%{box-shadow:0 0 13px #ffffff66;opacity:.65}}
+.audio-control .audio-button,.audio-control .audio-button:hover,.audio-control .audio-button[aria-expanded=true]{background:#000;color:#fff;border-color:#888}
+.audio-control .audio-button[aria-expanded=true],.audio-control .audio-button:hover{border-color:#fff}
+.atlas-modes button,.atlas-modes button:hover,.atlas-modes button.selected{background:#000;color:#fff}
+.atlas-modes button.selected{box-shadow:inset 0 -2px 0 #fff;text-decoration:underline;text-underline-offset:4px}
+.notification-control>.header-account{position:relative;display:grid;place-items:center;width:46px;height:36px;padding:0;gap:0;color:white;background:#000;border:1px solid #777}
+.bell-count{position:absolute;top:-6px;right:-6px;min-width:15px;min-height:15px;padding:2px 3px;background:#fff;color:#000;font:10px var(--mono);text-align:center}
+.network-canvas svg{touch-action:none;cursor:grab;user-select:none}.network-canvas svg:active{cursor:grabbing}.network-node{cursor:move}
+.graph-tools{display:flex;justify-content:flex-end;gap:5px;padding:8px}.graph-tools button{padding:7px 10px;color:#fff}
+@media(max-width:660px){.intro h1{font-size:clamp(1.7rem,6vw,3rem)}.notification-control>.header-account{width:32px;height:32px}.navigation button{font-size:1rem}}
+@media(prefers-reduced-motion:reduce){.boot .boot-enter.boot-ready{animation:none}}

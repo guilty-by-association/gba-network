@@ -1,5 +1,6 @@
 import {regions} from '../../../lib/regions';
 import {NextResponse} from 'next/server';
+import {notifyDiscord} from '../../../lib/discord';
 import {adminClient,hash,makeToken,usernameOf,alias,clean,validSource,prohibited,must} from '../../../lib/backend';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -30,7 +31,7 @@ async function run(req,{params}){
  const path=(await params).path.join('/'),method=req.method;
  const db=adminClient();
  if(method!=='GET'){const origin=req.headers.get('origin');const allowed=process.env.APP_ORIGIN||req.nextUrl.origin;if(origin!==allowed)return response({error:'Invalid origin.'},403);if(!req.headers.get('content-type')?.includes('application/json'))return response({error:'JSON required.'},415)}
- if(path==='session'&&method==='GET'){const p=await person(req,db);return response({signedIn:!!p,username:p?.username,admin:!!p?.admin,online:true})}
+ if(path==='session'&&method==='GET'){const p=await person(req,db);return response({signedIn:!!p,username:p?.username,admin:!!p?.admin,online:true,emailSignup:process.env.GBA_EMAIL_SIGNUP_ENABLED==='true'})}
  if(path==='map-pins'&&method==='GET'){
  const pins=await must(db.from('gba_map_pins').select('id,latitude,longitude,name,description,report_id,updated_at,gba_reports(title,published)').order('updated_at',{ascending:true}).limit(5000));
  return response({pins:pins.filter(x=>!x.report_id||x.gba_reports?.published).map(({gba_reports,...x})=>({...x,report_title:gba_reports?.title||''}))})
@@ -67,7 +68,7 @@ async function run(req,{params}){
   const v=await req.json(),detail=clean(v.detail,1500),id=clean(v.report_id,36);
   if(!validId(id)||!['Privacy','Safety','Minor','Correction','Other'].includes(v.reason)||!detail||prohibited(detail))return response({error:'Provide a report ID, reason and explanation without private identifiers.'},400);
   const report=await must(db.from('gba_reports').select('id').eq('id',id).eq('published',true).maybeSingle());if(!report)return response({error:'Report not found.'},404);
-  await must(db.from('gba_redactions').insert({report_id:id,reason:v.reason,detail}));return response({ok:true},201)
+  const saved=await must(db.from('gba_redactions').insert({report_id:id,reason:v.reason,detail}).select('id').single());await notifyDiscord('redaction',saved.id);return response({ok:true},201)
  }
  if(path==='auth/register'&&method==='POST'||path==='auth/login'&&method==='POST'){
   const v=await req.json(),name=usernameOf(v.username),password=typeof v.password==='string'?v.password:'';
@@ -76,13 +77,31 @@ async function run(req,{params}){
   if(!await limit(db,'ip:'+ip,30)||!await limit(db,'name:'+name,8))return response({error:'Too many attempts. Try again later.'},429);
   let uid;
   if(path==='auth/register'){
+   const email=clean(v.email,254).toLowerCase();
+   if(email){
+    if(process.env.GBA_EMAIL_SIGNUP_ENABLED!=='true')return response({error:'Email signup is not configured yet. Leave email blank to register.'},503);
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||email.endsWith('@accounts.gba.invalid'))return response({error:'Enter a valid email address.'},400);
+    if(await must(db.from('gba_profiles').select('id').eq('username',name).maybeSingle()))return response({error:'Username unavailable.'},400);
+    const nonce=makeToken(),auth=adminClient(),origin=process.env.APP_ORIGIN||req.nextUrl.origin;
+    const {data,error}=await auth.auth.signUp({email,password,options:{emailRedirectTo:origin,data:{gba_registration_nonce:nonce}}});
+    if(error||!data.user)return response({error:'Unable to register with that email.'},400);
+    const {data:verified,error:lookupError}=await db.auth.admin.getUserById(data.user.id);
+    if(lookupError||verified.user?.user_metadata?.gba_registration_nonce!==nonce||verified.user?.email?.toLowerCase()!==email)return response({error:'Unable to register with that email.'},400);
+    if(data.session||verified.user.email_confirmed_at){await db.auth.admin.deleteUser(data.user.id);return response({error:'Email verification is not configured correctly.'},503)}
+    try{await must(db.from('gba_profiles').insert({id:data.user.id,username:name}))}catch(e){await db.auth.admin.deleteUser(data.user.id);throw e}
+    return response({ok:true,verificationRequired:true},201)
+   }
    const {data,error}=await db.auth.admin.createUser({email:alias(name),password,email_confirm:true});
    if(error||!data.user)return response({error:'Unable to register this username.'},400);
    uid=data.user.id;
    try{await must(db.from('gba_profiles').insert({id:uid,username:name}))}catch(e){await db.auth.admin.deleteUser(uid);throw e}
   }else{
-   const {data,error}=await adminClient().auth.signInWithPassword({email:alias(name),password});
-   if(error||!data.user)return response({error:'Invalid username or password.'},401);
+   const lookup=await must(db.from('gba_profiles').select('id,banned').eq('username',name).maybeSingle());
+   if(!lookup||lookup.banned)return response({error:'Invalid username or password.'},401);
+   const {data:identity,error:lookupError}=await db.auth.admin.getUserById(lookup.id);
+   if(lookupError||!identity.user?.email)return response({error:'Invalid username or password.'},401);
+   const {data,error}=await adminClient().auth.signInWithPassword({email:identity.user.email,password});
+   if(error||!data.user||data.user.id!==lookup.id)return response({error:error?.code==='email_not_confirmed'?'Verify your email before signing in.':'Invalid username or password.'},401);
    uid=data.user.id;
   }
   const profile=await must(db.from('gba_profiles').select('id,banned').eq('id',uid).maybeSingle());if(!profile||profile.banned)return response({error:'Account unavailable.'},403);
@@ -90,13 +109,22 @@ async function run(req,{params}){
   await must(db.from('gba_sessions').insert({token_hash:hash(token),user_id:uid,expires_at:expires.toISOString()}));
   const out=response({ok:true});out.cookies.set(cookie(),token,{httpOnly:true,secure:production(),sameSite:'strict',path:'/',expires});return out;
  }
+ if(path==='auth/resend'&&method==='POST'){
+   const v=await req.json(),name=usernameOf(v.username),email=clean(v.email,254).toLowerCase();
+   if(process.env.GBA_EMAIL_SIGNUP_ENABLED!=='true')return response({error:'Email signup is not configured.'},503);
+   const ip=req.headers.get('x-vercel-forwarded-for')||'unknown';
+   if(!await limit(db,'resend:'+ip,5)||!await limit(db,'resend-name:'+name,3))return response({error:'Try again later.'},429);
+   const profile=await must(db.from('gba_profiles').select('id,banned').eq('username',name).maybeSingle());
+   if(profile&&!profile.banned){const {data}=await db.auth.admin.getUserById(profile.id);if(data.user?.email?.toLowerCase()===email&&!data.user.email_confirmed_at)await adminClient().auth.resend({type:'signup',email,options:{emailRedirectTo:process.env.APP_ORIGIN||req.nextUrl.origin}})}
+   return response({ok:true})
+ }
  if(path==='auth/logout'&&method==='POST'){const token=req.cookies.get(cookie())?.value;if(token)await must(db.from('gba_sessions').delete().eq('token_hash',hash(token)));const out=response({ok:true});out.cookies.set(cookie(),'',{httpOnly:true,secure:production(),sameSite:'strict',path:'/',maxAge:0});return out}
  const p=await person(req,db);if(!p)return response({error:'Sign in required.'},401);
  if(path==='submissions'&&method==='POST'){
   if(!await limit(db,'submission:'+p.id,10))return response({error:'Submission limit reached.'},429);
   const v=await req.json(),subject=clean(v.subject,180),source=validSource(v.source),context=clean(v.context,2000);
   if(!subject||!source||!context||v.attest!==true||prohibited(subject+' '+context))return response({error:'Enter an organizational subject, public HTTPS source and non-sensitive context.'},400);
-  await must(db.from('gba_submissions').insert({user_id:p.id,subject,source_url:source,context}));return response({ok:true},201);
+  const saved=await must(db.from('gba_submissions').insert({user_id:p.id,subject,source_url:source,context}).select('id').single());await notifyDiscord('submission',saved.id);return response({ok:true},201);
  }
  if(path.startsWith('admin/')){
   if(!p.admin)return forbidden();
@@ -212,19 +240,19 @@ async function run(req,{params}){
    const v=await req.json();if(method==='DELETE'){if(!validId(v.id))return response({error:'Invalid link.'},400);await must(db.from('gba_network_links').delete().eq('id',v.id));return response({ok:true})}
    if(!validId(v.network_id)||!await must(db.from('gba_networks').select('id').eq('id',v.network_id).maybeSingle()))return response({error:'Network not found.'},400);
    const sourceOk=v.source_kind==='network'?v.source_id===v.network_id:['folder','report','media'].includes(v.source_kind)&&await exists(db,v.source_kind,v.source_id);
-   const relationship=clean(v.relationship,180),source_url=validSource(v.source_url);
-   if(!sourceOk||!['folder','report','media'].includes(v.target_kind)||!await exists(db,v.target_kind,v.target_id)||!relationship||!source_url||prohibited(relationship)||v.attest!==true||(v.source_kind===v.target_kind&&v.source_id===v.target_id))return response({error:'Select distinct records and provide a documented relationship and source.'},400);
+   const relationship=clean(v.relationship,180)||'Connected',source_url=v.source_url?validSource(v.source_url):'';
+   if(!sourceOk||!['folder','report','media'].includes(v.target_kind)||!await exists(db,v.target_kind,v.target_id)||(v.source_url&&!source_url)||prohibited(relationship)||(v.source_kind===v.target_kind&&v.source_id===v.target_id))return response({error:'Select distinct records and a valid optional source.'},400);
    await must(db.from('gba_network_links').upsert({network_id:v.network_id,source_kind:v.source_kind,source_id:v.source_id,target_kind:v.target_kind,target_id:v.target_id,relationship,source_url},{onConflict:'network_id,source_kind,source_id,target_kind,target_id'}));return response({ok:true})
   }
   if(path==='admin/place-search'&&method==='POST'){
    const v=await req.json(),q=clean(v.query,180),key=process.env.MAPTILER_SERVER_KEY;
-   if(!key)return response({error:'Public venue lookup needs a MapTiler server key. Coordinates are available now.'},503);
-   if(!q||q.length<3||!['library','museum','park','town hall','theatre','stadium','public transit station'].includes(v.category))return response({error:'Choose a public venue category and enter its name or public address.'},400);
+   if(!key)return response({error:'Address lookup is not configured. Enter coordinates instead.'},503);
+   if(!q||q.length<3)return response({error:'Enter a public incident address or coordinates.'},400);
    if(!await limit(db,'place:'+p.id,20))return response({error:'Search limit reached.'},429);
-   const url=new URL('https://api.maptiler.com/geocoding/'+encodeURIComponent(v.category+' '+q)+'.json');url.searchParams.set('key',key);url.searchParams.set('types','poi');url.searchParams.set('limit','5');url.searchParams.set('autocomplete','false');
-   const res=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!res.ok)return response({error:'Venue search unavailable.'},502);
-   const j=await res.json(),terms={'town hall':/town hall|city hall|municipal/i,'public transit station':/station|terminal/i}[v.category]||new RegExp(v.category,'i');
-   return response({results:(j.features||[]).filter(x=>x.place_type?.includes('poi')&&terms.test([x.text,x.properties?.category,x.properties?.type].join(' '))&&Array.isArray(x.center)).map(x=>({name:x.place_name,longitude:x.center[0],latitude:x.center[1]}))})
+   const url=new URL('https://api.maptiler.com/geocoding/'+encodeURIComponent(q)+'.json');url.searchParams.set('key',key);url.searchParams.set('types','poi,street');url.searchParams.set('limit','5');url.searchParams.set('autocomplete','false');
+   const res=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!res.ok)return response({error:'Address search unavailable.'},502);
+   const j=await res.json();
+   return response({results:(j.features||[]).filter(x=>x.place_type?.some(t=>['poi','street'].includes(t))&&Array.isArray(x.center)&&Number.isFinite(x.center[0])&&Number.isFinite(x.center[1])).map(x=>({name:x.place_name,longitude:x.center[0],latitude:x.center[1]}))})
   }
   if(path==='admin/members'&&['POST','DELETE'].includes(method)){
    const v=await req.json();if(!validId(v.id)||v.id===p.id)return response({error:'The sole administrator cannot be removed or banned.'},400);
