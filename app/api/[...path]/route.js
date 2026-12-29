@@ -3,6 +3,7 @@ import {NextResponse} from 'next/server';
 import {notifyDiscord} from '../../../lib/discord';
 import {validOrigin} from '../../../lib/origin.mjs';
 import {tickerSettings} from '../../../lib/ticker.mjs';
+import {inlineMediaIds} from '../../../lib/document-blocks.mjs';
 import {lookupIncident} from '../../../lib/geocoding.mjs';
 import {adminClient,hash,makeToken,usernameOf,alias,clean,validSource,prohibited,must} from '../../../lib/backend';
 export const runtime='nodejs';
@@ -192,7 +193,7 @@ async function run(req,{params}){
    const report={title,summary,body,source_url,status,tags,region,references_extra,folder_id:v.folder_id||null,network_id:v.network_id||null,published:v.published===true,pinned:v.pinned===true,updated_at:time()};
    if(v.id&&!validId(v.id))return response({error:'Invalid report ID.'},400);
    const mediaIds=Array.isArray(v.media_ids)?[...new Set(v.media_ids)]:[];
-   if(mediaIds.length>30||mediaIds.some(id=>!validId(id)))return response({error:'Invalid attachments.'},400);
+   if(mediaIds.length>30||mediaIds.some(id=>!validId(id))||[...inlineMediaIds(body)].some(id=>!mediaIds.includes(id)))return response({error:'Invalid attachments.'},400);
    if(mediaIds.length){const found=await must(db.from('gba_media').select('id').in('id',mediaIds).eq('ready',true));if(found.length!==mediaIds.length)return response({error:'An attachment is unavailable.'},400)}
    const saved=v.id?await must(db.from('gba_reports').update(report).eq('id',v.id).select('id').single()):await must(db.from('gba_reports').insert(report).select('id').single());
    if(Array.isArray(v.media_ids)){await must(db.from('gba_report_media').delete().eq('report_id',saved.id));if(mediaIds.length)await must(db.from('gba_report_media').insert(mediaIds.map(media_id=>({report_id:saved.id,media_id}))))}

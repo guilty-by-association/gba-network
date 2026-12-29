@@ -337,3 +337,54 @@ button:not(.primary):not(.boot-ready):not(.brand):hover{background-color:#000;co
 @media(max-width:660px){.ticker{grid-template-columns:1fr;gap:5px;padding:8px 12px}.ticker-label{justify-self:center;font-size:10px}.ticker-window{grid-column:1}.ticker-message{font-size:13px}}
 .ticker-presets{display:flex;flex-wrap:wrap;gap:8px;margin-top:-10px}.ticker-presets button{padding:7px 12px}.ticker-presets button[aria-pressed=true]{border-color:#fff;box-shadow:inset 0 -2px 0 #fff}
 .notice-preview{display:block;font-size:12px;line-height:1.4;color:#ddd;margin-top:6px;overflow-wrap:anywhere}
+
+/* Report reader and composition: monochrome document, separate from the archive chrome. */
+.detail.report-reader{display:block;position:fixed;inset:0;overflow-y:auto;background:#000;overscroll-behavior:contain;padding:0 18px 36px}
+.reader-bar{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;padding:14px max(16px,calc((100% - 850px)/2));margin:0 -18px;background:#000;border-bottom:1px solid #444;color:#fff;white-space:nowrap}
+.reader-bar button{color:#fff}
+.report-paper{background:#fff!important;color:#171717;max-width:850px;margin:28px auto 0;padding:clamp(24px,6vw,76px);min-height:85vh;box-shadow:0 0 0 1px #ccc}
+.report-paper .paper-heading{display:block;position:static;background:#fff!important;color:#171717;padding:0 0 24px;border:0;border-bottom:1px solid #bbb;height:auto;margin:0 0 28px}
+.paper-heading h2{font-size:clamp(38px,5vw,64px);font-style:normal;line-height:1.03;color:#111;margin:18px 0 14px}
+.paper-heading .mono,.report-paper .paper-id{font-size:11px;letter-spacing:.07em;color:#555}
+.report-paper .status{color:#222}.report-paper .status i{background:#222}
+.report-paper .paper-summary{font-size:19px;line-height:1.5;color:#333;margin:16px 0 22px}
+.paper-meta{padding:10px 0}.report-paper .tags span{color:#333;border-color:#aaa}
+.report-paper .document-body{color:#171717;line-height:1.8;font-size:17px;white-space:normal}
+.document-body .doc-paragraph{margin-bottom:1.2em;white-space:pre-wrap}
+.report-paper .document-body h2,.report-paper .document-body h3,.report-paper .document-body h4{color:#111;font-style:normal}
+.report-paper .document-body p{color:#171717;line-height:1.8}
+.report-paper .document-body blockquote{color:#444;border-color:#333}
+.report-paper a,.report-paper .source-link,.report-paper .link{color:#191919;text-decoration:underline;text-underline-offset:3px}
+.report-paper .paper-section{margin-top:38px;padding-top:20px;border-top:1px solid #bbb}
+.paper-section h3{font-size:23px;margin:0 0 15px;color:#111}.paper-section .source-link{display:flex;border-color:#ccc}
+.report-paper .media-card,.document-canvas .media-card{margin:22px 0;background:#fff!important;border:1px solid #ddd;color:#171717}
+.report-paper .media-card figcaption,.document-canvas .media-card figcaption{color:#333;padding:12px 16px}.report-paper .media-card figcaption p,.document-canvas .media-card figcaption p{color:#555;font-size:13px}
+.report-paper .media-card img,.document-canvas .media-card img{background:#fff;max-height:620px}
+.report-paper .media-card video,.document-canvas .media-card video{max-height:500px}
+.report-paper .paper-id{margin-top:35px;overflow-wrap:anywhere}
+.document-editor{background:#000;border-color:#555}
+.document-toolbar button.selected{background:#fff;color:#000}.document-toolbar button{color:#fff}
+.document-insert{display:flex;align-items:center;gap:8px;padding:10px;border-bottom:1px solid #555;flex-wrap:wrap}
+.document-insert select{flex:1;min-width:160px}.document-insert button{white-space:nowrap}
+.document-editor .document-canvas{background:#fff!important;color:#171717;padding:clamp(12px,3vw,32px)}
+.writing-block{position:relative;min-width:0;border-bottom:1px solid #ddd;padding:8px 0 12px}
+.block-controls{display:flex;align-items:center;gap:4px;color:#555;font:11px var(--mono);margin-bottom:3px}
+.block-controls span:nth-child(2){margin-right:auto}.block-grip{cursor:grab;font-size:20px;padding:0 6px}
+.block-controls button,.block-add{color:#333;background:none;padding:5px 8px}
+.block-controls button:hover,.block-add:hover{background:#eee;color:#000}.block-controls button:disabled{opacity:.3}
+.document-editor .document-canvas textarea{min-height:0;resize:vertical;background:#fff;color:#171717;border:1px solid transparent;padding:8px;line-height:1.7;font-size:16px;display:block}
+.document-editor .document-canvas textarea:focus{border-color:#aaa;outline:none}
+.document-editor .document-canvas>.document-body{background:#fff;color:#171717;border:none;padding:8px;min-height:320px}
+.document-editor .document-body :is(h2,h3,h4,a,blockquote,p){color:#171717}
+.block-add{font-size:12px;margin-top:5px}.missing-media{color:#555}
+.notice-row{display:grid;grid-template-columns:minmax(0,1fr) 30px;align-items:start;border-top:1px solid #333}
+.notice-row .notice-event{border-top:0}.notice-dismiss,.ticker-dismiss{color:#fff;background:#000;font-size:21px;line-height:1;padding:8px}
+.notification-panel>.line{gap:8px}.notification-panel>.line strong{margin-right:auto}
+.ticker{grid-template-columns:minmax(105px,1fr) minmax(0,8fr) minmax(105px,1fr);overflow:hidden}
+.ticker-window{overflow:hidden;width:100%;padding:3px 0;color:#fff;background:#000}
+.ticker-dismiss{grid-column:3;justify-self:end}.ticker-dismiss:hover,.notice-dismiss:hover{outline:1px solid #aaa;color:#fff;background:#000}
+.ticker-message{animation:ticker-travel 12s ease-in-out both;display:block;max-width:100%}
+@keyframes ticker-travel{0%{transform:translateX(105%);opacity:0}9%,90%{transform:translateX(0);opacity:1}100%{transform:translateX(-105%);opacity:0}}
+.network-node{cursor:pointer}.network-canvas{max-height:none;overflow:hidden}.network-canvas svg:has(.network-node:hover){cursor:pointer}
+@media(max-width:660px){.report-paper{margin-top:12px;padding:24px 18px}.reader-bar{padding:12px 18px}.detail.report-reader{padding:0 8px 12px}.ticker{grid-template-columns:1fr 32px;gap:3px;padding:6px 12px}.ticker-label{grid-column:1;justify-self:center}.ticker-window{grid-column:1;grid-row:2}.ticker-dismiss{grid-column:2;grid-row:1/3;align-self:center}.network-canvas svg{height:430px}}
+@media(prefers-reduced-motion:reduce){.ticker-message{animation:none}}
