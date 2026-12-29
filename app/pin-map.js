@@ -1,0 +1,66 @@
+'use client';
+import {useEffect,useRef,useState} from 'react';
+import {feature} from 'topojson-client';
+import world from 'world-atlas/countries-110m.json';
+import 'leaflet/dist/leaflet.css';
+const attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+const satelliteAttribution='Imagery: <a href="https://earthdata.nasa.gov">NASA GIBS</a>';
+export default function PinMap({pins=[],editor=false,active=false,draft=null,selectedId=null,onPick,onSelect,onReport}){
+ const host=useRef(null),map=useRef(null),Lref=useRef(null),layer=useRef(null),tiles=useRef(null);
+ const callback=useRef({active,onPick,onSelect,onReport});callback.current={active,onPick,onSelect};
+ const markers=useRef(new Map());const [search,setSearch]=useState('');const matches=pins.filter(p=>[p.name,p.description,p.report_title].join(' ').toLowerCase().includes(search.toLowerCase().trim()));
+ const [ready,setReady]=useState(false),[mode,setMode]=useState('road'),[zoom,setZoom]=useState(2),[error,setError]=useState(false);
+ useEffect(()=>{
+  let cancelled=false;
+  import('leaflet').then(mod=>{
+   if(cancelled||!host.current)return;
+   const L=mod.default||mod;Lref.current=L;
+   const m=L.map(host.current,{minZoom:2,maxZoom:19,worldCopyJump:false,maxBounds:[[-85,-180],[85,180]],maxBoundsViscosity:.85}).setView([25,0],2);
+   map.current=m;m.createPane('fallback');m.getPane('fallback').style.zIndex=190;
+   L.geoJSON(feature(world,world.objects.countries),{pane:'fallback',interactive:false,style:{color:'#8c9e9e',weight:1,fillColor:'#d3ddd3',fillOpacity:1}}).addTo(m);
+   layer.current=L.layerGroup().addTo(m);
+   m.on('zoomend',()=>setZoom(m.getZoom()));
+   if(editor)m.on('click',e=>{if(callback.current.active)callback.current.onPick?.({latitude:e.latlng.lat,longitude:e.latlng.lng})});
+   setReady(true);setTimeout(()=>{if(!cancelled)m.invalidateSize()},100);
+  });
+  return()=>{cancelled=true;map.current?.remove();map.current=null;layer.current=null;tiles.current=null;Lref.current=null}
+ },[editor]);
+ useEffect(()=>{
+  if(!ready||!map.current||!Lref.current)return;
+  if(tiles.current)map.current.removeLayer(tiles.current);setError(false);
+  const satellite=mode==='satellite';
+  const l=Lref.current.tileLayer(satellite?'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_NextGeneration/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg':'https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
+  attribution:satellite?satelliteAttribution:attribution,maxZoom:19,maxNativeZoom:satellite?8:19,minZoom:2,noWrap:true,className:'gba-map-color'});
+  l.on('tileerror',()=>setError(true));l.on('tileload',()=>setError(false));l.addTo(map.current);tiles.current=l
+ },[ready,mode]);
+ useEffect(()=>{
+  if(!ready||!layer.current||!Lref.current)return;const L=Lref.current;
+  layer.current.clearLayers();markers.current.clear();
+  const icon=(selected=false)=>L.divIcon({className:selected?'standalone-pin standalone-pin-selected':'standalone-pin',html:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 32" width="20" height="27" aria-hidden="true"><path d="M12 1.5C6 1.5 1.5 6.2 1.5 12c0 7.1 7.3 14.7 10.5 18.3C15.2 26.7 22.5 19.1 22.5 12 22.5 6.2 18 1.5 12 1.5Z" fill="#fff" stroke="#171717" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="11.8" r="3.5" fill="#171717"/></svg>',iconSize:[20,27],iconAnchor:[10,26]});
+  pins.forEach(p=>{
+   if(draft&&selectedId===p.id)return;
+   const marker=L.marker([p.latitude,p.longitude],{icon:icon(editor&&selectedId===p.id),interactive:true,keyboard:true,bubblingMouseEvents:false,alt:p.name||'Map Pin'});
+   const label=document.createElement('span');label.textContent=p.name||'Map Pin';marker.bindTooltip(label,{direction:'top',offset:[0,-24],className:'gba-pin-tooltip'});
+   if(editor)marker.on('click',()=>callback.current.onSelect?.(p));
+   else{
+    const body=document.createElement('div');body.className='gba-pin-popup';
+    const title=document.createElement('strong');title.textContent=p.name||'Map Pin';body.append(title);
+    if(p.description){const desc=document.createElement('p');desc.textContent=p.description;body.append(desc)}
+    if(p.report_id){const button=document.createElement('button');button.textContent='View Report';button.className='outline';button.addEventListener('click',()=>callback.current.onReport?.(p.report_id));body.append(button)}
+    marker.bindPopup(body,{offset:[0,-22]});
+   }
+   markers.current.set(p.id,marker);
+   layer.current.addLayer(marker)
+  });
+  if(editor&&draft){
+   const marker=L.marker([draft.latitude,draft.longitude],{icon:icon(true),draggable:active,keyboard:true,bubblingMouseEvents:false,alt:'Selected Pin'});
+   marker.on('dragend',()=>{const l=marker.getLatLng();callback.current.onPick?.({latitude:l.lat,longitude:l.lng})});
+   layer.current.addLayer(marker)
+  }
+ },[ready,pins,editor,draft,selectedId,active]);
+ const focus=p=>{map.current?.setView([p.latitude,p.longitude],Math.max(8,map.current.getZoom()));markers.current.get(p.id)?.openPopup();if(editor)callback.current.onSelect?.(p)};
+ return <section className="atlas pin-atlas"><div className="atlas-toolbar"><span className="mono">Map</span><div className="atlas-modes">{['road','satellite'].map(m=><button type="button" key={m} className={mode===m?'selected':''} onClick={()=>setMode(m)}>{m==='road'?'Map':'Satellite'}</button>)}</div><button type="button" className="outline" onClick={()=>map.current?.setView([25,0],2)}>Reset View</button></div>
+ <div className={'atlas-map '+(editor&&active?'map-picking':'')}><div ref={host} className="leaflet-host" aria-label={editor?'Map Pin Editor':'Community Incident Map'}/>{error&&<div className="tile-message">Map Imagery Unavailable. Regional Outlines Remain Visible.</div>}</div>
+ {!editor&&<div className="pin-index"><label htmlFor="pin-search">Marker Index</label><input id="pin-search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search marker names, descriptions or reports"/><span className="mono">{matches.length} Results</span><div className="pin-results">{matches.map(p=><button className="map-result" key={p.id} onClick={()=>focus(p)}><strong>{p.name||'Map Pin'}</strong>{p.description&&<small>{p.description}</small>}{p.report_title&&<small>{p.report_title}</small>}</button>)}{!matches.length&&<p>No matching markers.</p>}</div></div>}
+ <div className="atlas-caption"><span>{pins.length} {pins.length===1?'Pin':'Pins'}</span>{mode==='satellite'&&<span>NASA satellite imagery, limited native resolution</span>}<span>Zoom {zoom}/19</span></div></section>
+}
