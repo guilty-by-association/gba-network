@@ -8,7 +8,8 @@ export function useArchiveAudio(){
   return bufferPromise.current;
  };
  const start=async()=>{
-  if(!wanted.current||starting.current)return;
+  if(!wanted.current)return;
+  if(starting.current){context.current?.resume().catch(()=>{});return;}
   starting.current=true;
   try{
    const AudioContext=window.AudioContext||window.webkitAudioContext;
