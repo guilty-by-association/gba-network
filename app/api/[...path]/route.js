@@ -2,6 +2,7 @@ import {regions} from '../../../lib/regions';
 import {NextResponse} from 'next/server';
 import {notifyDiscord} from '../../../lib/discord';
 import {validOrigin} from '../../../lib/origin.mjs';
+import {tickerSettings} from '../../../lib/ticker.mjs';
 import {adminClient,hash,makeToken,usernameOf,alias,clean,validSource,prohibited,must} from '../../../lib/backend';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -213,7 +214,7 @@ async function run(req,{params}){
     if(kind==='announcements'){
       const title=clean(v.title,160),body=clean(v.body,3000);
       if(!title||!body||prohibited(title+' '+body))return response({error:'Title and announcement required. Remove private identifiers.'},400);
-      data={title,body,published:v.published===true,updated_at:time()};
+      try{data={title,body,published:v.published===true,updated_at:time(),...tickerSettings(v.ticker_duration_minutes,v.published===true)}}catch(e){return response({error:e.message},400)}
     }else{
       const name=clean(v.name,100),description=clean(v.description,1000);
       if(!name||prohibited(name+' '+description))return response({error:'Provide a public organizational category without private identifiers.'},400);
@@ -247,11 +248,11 @@ async function run(req,{params}){
   }
   if(path==='admin/place-search'&&method==='POST'){
    const v=await req.json(),q=clean(v.query,180),key=process.env.MAPTILER_SERVER_KEY;
-   if(!key)return response({error:'Address lookup is not configured. Enter coordinates instead.'},503);
+   if(!key)return response({error:'MapTiler API key missing. Add MAPTILER_SERVER_KEY in Vercel, then redeploy.'},503);
    if(!q||q.length<3)return response({error:'Enter a public incident address or coordinates.'},400);
    if(!await limit(db,'place:'+p.id,20))return response({error:'Search limit reached.'},429);
    const url=new URL('https://api.maptiler.com/geocoding/'+encodeURIComponent(q)+'.json');url.searchParams.set('key',key);url.searchParams.set('types','poi,street');url.searchParams.set('limit','5');url.searchParams.set('autocomplete','false');
-   const res=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!res.ok)return response({error:'Address search unavailable.'},502);
+   const res=await fetch(url,{headers:{'User-Agent':'GBA-MapLookup/1.0'},cache:'no-store',signal:AbortSignal.timeout(8000)});if(res.status===401||res.status===403)return response({error:'MapTiler rejected the API key. Check its settings in MapTiler and Vercel.'},502);if(res.status===429)return response({error:'MapTiler request quota reached. Try again later.'},503);if(!res.ok)return response({error:'Address search unavailable.'},502);
    const j=await res.json();
    return response({results:(j.features||[]).filter(x=>x.place_type?.some(t=>['poi','street'].includes(t))&&Array.isArray(x.center)&&Number.isFinite(x.center[0])&&Number.isFinite(x.center[1])).map(x=>({name:x.place_name,longitude:x.center[0],latitude:x.center[1]}))})
   }

@@ -6,6 +6,7 @@ import {ArchiveDirectory,NetworkGraph,Notifications} from './connected-archive';
 import Admin,{request} from './admin';
 import {DocumentBody} from './document';
 import AudioControl,{useArchiveAudio} from './audio-control';
+import {tickerSlides,TICKER_SLIDE_MS} from '../lib/ticker.mjs';
 const pages=['Home','Announcements','Directory','Reports','Gallery','Map','Networks','Submit Information','Documentation','Legal Notice','About','Redact Request'];
 const glyphs={'Dashboard':'▦','Home':'⌂','Directory':'▤','Map':'⌖','Reports':'▤','Gallery':'▧','Networks':'⌘','Announcements':'◉','Submit Information':'⊕','Documentation':'▧','Legal Notice':'⚖︎','About':'ⓘ','Redact Request':'✎'};
 const slug=n=>n.toLowerCase().replaceAll(' ','-');
@@ -50,7 +51,15 @@ function HomeHub({data,records,nav,onSelect,online}){
  const latest=records[0],announcement=data.announcements[0];
  return <div className="home-hub"><section className="hub-lead"><div className="hub-status"><span className={'online '+(online?'connected':'disconnected')}><i/> {online?'Archive Online':'Archive Offline'}</span><img src="/gba-logo.webp" alt=""/></div><h2>Guilty by Association</h2><form className="hub-search" onSubmit={e=>{e.preventDefault();const q=new FormData(e.currentTarget).get('q');sessionStorage.setItem('gba-dir-search',q);nav('Directory')}}><input name="q" placeholder="Search the Archive" aria-label="Search the Archive"/><button className="primary">Search</button></form></section><section className="hub-shortcuts" aria-label="Archive Sections">{[['Directory','Archive Folders',data.folders.length],['Networks','Organizational Networks',data.networks.length],['Map','Community Incident Map',data.pins.length],['Reports','Published Reports',records.length],['Gallery','Published Media',data.gallery.length],['Announcements','Latest Updates',data.announcements.length]].map(([name,desc,count])=><button key={name} className="hub-shortcut" onClick={()=>nav(name)}><Icon name={name}/><div><strong>{name}</strong></div><span className="hub-count">{count}</span></button>)}</section><section className="hub-sections"><div className="hub-panel"><div className="line"><h2>Recent Reports</h2><button className="plain" onClick={()=>nav('Reports')}>View All</button></div>{records.length?records.slice(0,4).map(r=><RecordRow key={r.id} r={r} onClick={onSelect}/>):<div className="hub-empty"><span>▤</span><p>No Published Reports</p></div>}</div><div className="hub-panel"><div className="line"><h2>Announcements</h2><button className="plain" onClick={()=>nav('Announcements')}>View All</button></div>{announcement?<><small className="mono">{announcement.updated_at.slice(0,10)}</small><h3>{announcement.title}</h3><p>{announcement.body.slice(0,220)}</p></>:<div className="hub-empty"><span>◉</span><p>Coming Soon</p></div>}</div></section></div>
 }
-function Ticker({items,onClick}){if(!items.length)return null;return <button className="ticker" onClick={onClick} aria-label="Open Announcements"><span className="ticker-label"><i/> Live</span><span className="ticker-window"><span className="ticker-scroll">{[...items,...items].map((a,i)=><span key={a.id+'-'+i}>{a.title} <b>·</b> </span>)}</span></span></button>}
+function Ticker({items,onClick}){
+ const [now,setNow]=useState(()=>Date.now()),[index,setIndex]=useState(0);
+ useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer)},[]);
+ const slides=tickerSlides(items,now),signature=slides.map(s=>s.id).join('|');
+ useEffect(()=>{setIndex(0);if(!signature)return;const timer=setInterval(()=>setIndex(i=>i+1),TICKER_SLIDE_MS);return()=>clearInterval(timer)},[signature]);
+ if(!slides.length)return null;
+ const slide=slides[index%slides.length];
+ return <button className="ticker" onClick={onClick} aria-label="Open live announcements"><span className="ticker-label"><i/> Live</span><span className="ticker-window"><span key={slide.id} className="ticker-message"><strong>{slide.title}</strong>{slide.text&&<span>{slide.text}</span>}</span></span></button>
+}
 export default function App(){
  const [session,setSession]=useState(null),[online,setOnline]=useState(false),[data,setData]=useState({reports:[],folders:[],networks:[],announcements:[],pins:[],gallery:[],folderLinks:[],networkLinks:[]});
  const [linked,setLinked]=useState(null);const [view,setView]=useState('Dashboard'),[boot,setBoot]=useState(true),[progress,setProgress]=useState(0),[detail,setDetail]=useState(null);
