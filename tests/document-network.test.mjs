@@ -41,3 +41,26 @@ test('side by side media uses separate rows when widths exceed page width',()=>{
  const body='[[media:a|75|row]]\n\n[[media:b|50|row]]';
  const rows=mediaRows(documentPages(body)[0]);assert.equal(rows.length,2);
 });
+
+test('new graph branches animate from the closest existing parent to their final layout',async()=>{
+ const {animationOrigins,interpolateGraph}=await import('../lib/network-graph.mjs');
+ const old=new Map([['root',{x:0,y:0}],['a',{x:240,y:0}]]);
+ const target=new Map([['root',{x:0,y:0}],['a',{x:0,y:240}],['b',{x:0,y:480}],['c',{x:0,y:720}]]);
+ const parents=new Map([['a','root'],['b','a'],['c','b']]);const origins=animationOrigins(target,old,parents);
+ assert.deepEqual(origins.get('b'),{x:240,y:0,opacity:0});assert.deepEqual(origins.get('c'),{x:240,y:0,opacity:0});
+ assert.equal(interpolateGraph(target,origins,0).get('b').opacity,0);
+ const middle=interpolateGraph(target,origins,.5).get('b');assert.ok(middle.x>0&&middle.x<240);assert.ok(middle.y>0&&middle.y<480);
+ assert.deepEqual(interpolateGraph(target,origins,1).get('c'),{x:0,y:720,opacity:1});
+});
+test('connected neighbors are excluded from the add connection picker in either direction',async()=>{
+ const {availableTargets,neighborsFor}=await import('../lib/network-graph.mjs');const edges=[{source:'root',target:'a'},{source:'b',target:'root'},{source:'a',target:'c'}];
+ assert.deepEqual(neighborsFor(edges,'root').map(x=>x.other),['a','b']);
+ assert.deepEqual(availableTargets(['root','a','b','c','d'],edges,'root'),['c','d']);
+ assert.deepEqual(availableTargets(['root','a','b','c','d'],edges,'a'),['b','d']);
+});
+test('child of a non-top branch is placed outward from its actual parent',()=>{
+ const edges=[{source:'root',target:'a'},{source:'root',target:'b'},{source:'b',target:'child'}];
+ const graph=revealedGraph('root',edges,new Set(['root','b']));const p=radialPositions(graph.levels,graph.parents);
+ const parent=p.get('b'),child=p.get('child'),dot=parent.x*child.x+parent.y*child.y;
+ assert.ok(dot>0);assert.ok(Math.hypot(child.x,child.y)>Math.hypot(parent.x,parent.y));
+});

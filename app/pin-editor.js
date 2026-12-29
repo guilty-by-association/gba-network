@@ -1,9 +1,9 @@
 'use client';
 import {useEffect,useState} from 'react';
 import PinMap from './pin-map';
-export default function PinEditor({request,perform,busy,reports=[]}){
+export default function PinEditor({request,perform,busy,reports=[],initialId=''}){
  const [pins,setPins]=useState([]),[active,setActive]=useState(false),[selected,setSelected]=useState(null),[draft,setDraft]=useState(null),[error,setError]=useState(''),[name,setName]=useState(''),[description,setDescription]=useState(''),[reportId,setReportId]=useState(''),[attest,setAttest]=useState(false),[location,setLocation]=useState(''),[results,setResults]=useState([]),[focusPoint,setFocusPoint]=useState(null),[searching,setSearching]=useState(false);
- const load=async()=>{try{const r=await request('/api/admin/map-pins');setPins(r.pins||[])}catch(e){setError(e.message)}};
+ const load=async()=>{try{const r=await request('/api/admin/map-pins');setPins(r.pins||[]);const match=(r.pins||[]).find(p=>p.id===initialId);if(match){select(match);setFocusPoint({latitude:match.latitude,longitude:match.longitude})}}catch(e){setError(e.message)}};
  useEffect(()=>{load()},[]);
  const clear=()=>{setActive(false);setSelected(null);setDraft(null);setName('');setDescription('');setReportId('');setAttest(false);setLocation('');setResults([]);setError('')};
  const add=()=>{clear();setActive(true)};

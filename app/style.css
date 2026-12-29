@@ -442,3 +442,44 @@ button:not(.primary):not(.boot-ready):not(.brand):hover{background-color:#000;co
 @media(max-width:780px){.archive-admin-grid{grid-template-columns:1fr}.archive-admin-list{border-right:0;border-bottom:1px solid #444;padding:0 0 15px;max-height:250px;overflow:auto}.reader-pagination button{padding:8px 10px}.reader-pagination{gap:6px}}
 @media(max-width:460px){.document-media-row{gap:8px}.document-media-row .media-card figcaption{font-size:12px;padding:7px}.media-layout-controls label{flex-wrap:wrap}}
 @media(prefers-reduced-motion:reduce){.ticker-message.ticker-fade{animation:none}}
+
+/* Network navigation and animated branches. */
+.reader-bar{display:block;width:auto;padding:0 18px;margin:0 -18px;white-space:normal}
+.reader-bar-inner{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:18px;max-width:850px;min-height:49px;margin:auto;padding:8px 0}
+.reader-bar-inner>.mono:first-child{grid-column:1;white-space:nowrap}
+.reader-bar-inner .reader-top-page{grid-column:2;margin:0}
+.reader-bar-inner .reader-close{grid-column:3;justify-self:end;white-space:nowrap;padding:7px 0 7px 18px}
+.graph-tools{align-items:center;justify-content:flex-end;flex-wrap:wrap;border-bottom:1px solid #333;padding:10px}
+.graph-count{margin-right:auto;color:#aaa;font-size:10px}
+.network-canvas svg{background:radial-gradient(ellipse at center,transparent 34%,#0008 100%);display:block;overflow:hidden}
+.network-node{cursor:pointer;outline:none}
+.network-node rect{transition:stroke .18s,stroke-width .18s}
+.network-node.node-active rect{filter:drop-shadow(0 0 5px #ffffff38)}
+.network-edge{cursor:pointer}
+.network-edge-visible{animation:edge-reveal .65s ease-out both}
+@keyframes edge-reveal{from{stroke-dasharray:0 2000;opacity:0}to{stroke-dasharray:2000 0}}
+.network-edge:hover .network-edge-visible{stroke:#fff;stroke-width:2.5}
+.network-inspector .graph-kind{color:#aaa;display:block;margin-bottom:8px}
+.connection-row{gap:9px;padding:12px 0;min-width:0}
+.connection-row .connection-open,.connected-record button{display:flex;width:100%;align-items:center;justify-content:space-between;gap:10px;text-align:left;background:#000;color:#fff;padding:2px 0}
+.connection-row .connection-open strong,.connected-record strong{display:block;overflow-wrap:anywhere;font-size:15px}
+.connection-open small,.connected-record small{display:block;margin-top:5px;font-weight:400;font-size:11px;color:#aaa}
+.connection-open:hover strong,.connected-record button:hover strong{text-decoration:underline;text-underline-offset:4px}
+.connection-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.connection-actions .plain{font-size:11px;color:#ddd;font-weight:400}
+.connected-records{margin-top:30px;padding-top:18px;border-top:1px solid #444}
+.connected-records h3{margin:0 0 12px}
+.connected-record{padding:13px 0;border-bottom:1px solid #333}
+.connected-record button span:last-child{font-size:16px;color:#ddd}
+.connected-record a{font-size:12px;color:#ccc}
+.connection-focus{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin:15px 0}
+.connection-focus label{flex:1;min-width:160px;display:grid;gap:7px;color:#ddd}
+.connection-focus select{width:100%}
+.connected-admin{border-bottom:1px solid #444;padding-bottom:16px}
+.connection-title{padding:0;text-align:left;font-weight:bold;color:#fff;overflow-wrap:anywhere}
+.connection-title:hover{text-decoration:underline}
+.focused-record{border-color:#fff!important}
+.archive-admin>.line{flex-wrap:wrap;justify-content:flex-start}
+.archive-admin>.line h2{margin-right:auto}
+@media(max-width:660px){.reader-bar{margin:0 -8px;padding:0 16px}.reader-bar-inner{gap:8px;min-height:46px}.reader-bar-inner .reader-close{padding-left:8px}.graph-count{flex-basis:100%}.connection-focus .outline{align-self:start}}
+@media(prefers-reduced-motion:reduce){.network-edge-visible{animation:none}.network-node rect{transition:none}}
