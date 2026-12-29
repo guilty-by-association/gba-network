@@ -388,3 +388,57 @@ button:not(.primary):not(.boot-ready):not(.brand):hover{background-color:#000;co
 .network-node{cursor:pointer}.network-canvas{max-height:none;overflow:hidden}.network-canvas svg:has(.network-node:hover){cursor:pointer}
 @media(max-width:660px){.report-paper{margin-top:12px;padding:24px 18px}.reader-bar{padding:12px 18px}.detail.report-reader{padding:0 8px 12px}.ticker{grid-template-columns:1fr 32px;gap:3px;padding:6px 12px}.ticker-label{grid-column:1;justify-self:center}.ticker-window{grid-column:1;grid-row:2}.ticker-dismiss{grid-column:2;grid-row:1/3;align-self:center}.network-canvas svg{height:430px}}
 @media(prefers-reduced-motion:reduce){.ticker-message{animation:none}}
+
+/* GBA report documents and editor use the same true-black palette as the archive. */
+.report-paper{background:#000!important;color:#f5f5f5;box-shadow:0 0 0 1px #555}
+.report-paper .paper-heading{background:#000!important;color:#fff;border-bottom-color:#444}
+.paper-heading h2,.report-paper .document-body h2,.report-paper .document-body h3,.report-paper .document-body h4,.paper-section h3{color:#fff}
+.paper-heading .mono,.report-paper .paper-id,.paper-meta{color:#b6b6b6}
+.report-paper .status,.report-paper .tags span{color:#ddd}.report-paper .status i{background:#fff}
+.report-paper .paper-summary,.report-paper .document-body,.report-paper .document-body p{color:#eee}
+.report-paper .document-body blockquote{color:#ddd;border-color:#777}
+.report-paper a,.report-paper .source-link,.report-paper .link{color:#eee}
+.report-paper .paper-section,.paper-section .source-link{border-color:#444}
+.report-paper .media-card,.document-canvas .media-card{background:#000!important;border-color:#444;color:#eee;margin:8px 0 22px}
+.report-paper .media-card figcaption,.document-canvas .media-card figcaption{color:#eee}
+.report-paper .media-card figcaption p,.document-canvas .media-card figcaption p{color:#bbb}
+.report-paper .media-card img,.document-canvas .media-card img{background:#000}
+.document-editor .document-canvas{background:#000!important;color:#eee}
+.document-editor .document-canvas textarea{background:#000;color:#eee;border:1px solid #333}
+.document-editor .document-canvas textarea:focus{border-color:#aaa}
+.document-editor .document-canvas>.document-body{background:#000;color:#eee}
+.document-editor .document-body :is(h2,h3,h4,a,blockquote,p){color:#eee}
+.writing-block{border-color:#333}
+.block-controls,.block-controls button,.block-add,.missing-media{color:#ddd}
+.block-controls button:hover,.block-add:hover{color:#fff;background:#000;outline:1px solid #777}
+.block-controls button:disabled{opacity:.35}
+.inline-media{max-width:100%;margin:0 auto;min-width:0}
+.media-align-left{margin-left:0;margin-right:auto}.media-align-right{margin-right:0;margin-left:auto}
+.document-media-row{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:center;gap:16px;margin:10px 0 20px}
+.document-media-row .inline-media{margin:0;flex-grow:0;flex-shrink:1}
+.document-media-row .media-card{margin:0}
+.document-media-row .media-card img{width:100%;height:auto}
+.media-layout-controls{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:8px 0 14px}
+.media-layout-controls label{display:flex;align-items:center;gap:8px;color:#ddd;font-size:13px}
+.media-layout-controls input[type=range]{width:clamp(80px,14vw,180px);padding:0;accent-color:#fff}
+.media-layout-controls select{padding:7px 9px;background:#000;color:#eee}
+.cover-control label{display:flex;gap:8px;align-items:center;flex:1;flex-wrap:wrap;color:#eee}
+.cover-control img{width:100px;height:60px;object-fit:cover}
+.record-photo img{width:100%;height:100%;object-fit:cover}
+.page-break-label{margin:12px 0;padding:17px;border-top:1px dashed #aaa;border-bottom:1px dashed #aaa;color:#eee;text-align:center;letter-spacing:.12em}
+.reader-pagination{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid #444;padding-top:20px;margin-top:35px;color:#eee}
+.reader-pagination .outline,.reader-bar .plain{color:#fff;background:#000}.reader-pagination .outline:disabled{opacity:.35}
+.reader-top-page{margin:0 16px}
+.ticker-message{animation:none;transform:none;opacity:1}
+.ticker-message.ticker-fade{animation:gba-ticker-fade .3s ease both}
+@keyframes gba-ticker-fade{from{opacity:0}to{opacity:1}}
+.archive-admin-grid{display:grid;grid-template-columns:minmax(150px,235px) minmax(0,1fr);gap:24px;margin-top:20px}
+.archive-admin-list{border-right:1px solid #444;padding-right:14px;min-width:0}
+.archive-admin-workspace{min-width:0}.archive-admin-workspace h3{margin-top:24px}
+.archive-admin-list input,.record-picker input{margin-bottom:10px}
+.record-choice{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid #444;padding:10px 12px;width:100%;color:#eee;background:#000;text-align:left;margin-bottom:4px;overflow-wrap:anywhere}
+.record-choice small{font-size:11px;color:#aaa;white-space:nowrap}.record-choice.selected{border-color:#eee;box-shadow:inset 2px 0 #fff}.record-choice:hover{border-color:#fff;color:#fff}
+.record-picker-results,.network-node-list{max-height:255px;overflow-y:auto}.connection-fields{display:grid;gap:10px;margin-top:16px}.connection-fields label{display:grid;gap:6px}.archive-admin-workspace .entry-form{margin:20px 0}
+@media(max-width:780px){.archive-admin-grid{grid-template-columns:1fr}.archive-admin-list{border-right:0;border-bottom:1px solid #444;padding:0 0 15px;max-height:250px;overflow:auto}.reader-pagination button{padding:8px 10px}.reader-pagination{gap:6px}}
+@media(max-width:460px){.document-media-row{gap:8px}.document-media-row .media-card figcaption{font-size:12px;padding:7px}.media-layout-controls label{flex-wrap:wrap}}
+@media(prefers-reduced-motion:reduce){.ticker-message.ticker-fade{animation:none}}

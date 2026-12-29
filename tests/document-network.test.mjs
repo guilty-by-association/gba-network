@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {documentBlocks,serializeBlocks,moveBlock,inlineMediaIds,removeMedia} from '../lib/document-blocks.mjs';
+import {documentBlocks,serializeBlocks,moveBlock,inlineMediaIds,removeMedia,documentPages,mediaRows,coverId,setCover} from '../lib/document-blocks.mjs';
 import {radialPositions,revealedGraph} from '../lib/network-graph.mjs';
 import {archiveTickerSlides,tickerSettings} from '../lib/ticker.mjs';
 test('report inline media remains between text blocks and can move',()=>{
@@ -22,6 +22,22 @@ test('radial layout prevents overlap including crowded rings',()=>{
 });
 test('mixed ticker slides independently expire and dismiss a whole item',()=>{
  const now=Date.now(),updated_at=new Date(now).toISOString();const a={id:'a',title:'A',body:'word '.repeat(70),updated_at,...tickerSettings(1,true,now)},b={id:'b',title:'B',body:'Other',updated_at,...tickerSettings(2,true,now)},p={id:'r',title:'Pinned',summary:'Report',pinned:true,updated_at};
- const initial=archiveTickerSlides([a,b],[p],now);assert.ok(initial.length>3);assert.ok(initial.some(s=>s.kind==='report'));
+ const initial=archiveTickerSlides([a,b],[p],now);assert.equal(initial.length,3);assert.equal(initial[0].text,a.body.trim());assert.ok(initial.some(s=>s.kind==='report'));
  const later=archiveTickerSlides([a,b],[p],now+60000);assert.deepEqual(later.map(s=>s.title),['B','Pinned']);assert.deepEqual(archiveTickerSlides([a,b],[p],now,[initial[0].eventId]).map(s=>s.title),['B','Pinned']);
+});
+
+test('cover, page breaks, positioning and resized media survive a save and reopen',()=>{
+ const body='[[cover:photo]]\n\nOpening\n\n[[media:photo|50|row]]\n\n[[media:video|50|row]]\n\n[[page]]\n\n[[media:audio|35|right]]\n\nClosing';
+ assert.equal(serializeBlocks(documentBlocks(body)),body);
+ assert.equal(coverId(body),'photo');
+ const pages=documentPages(body);assert.equal(pages.length,2);
+ assert.equal(mediaRows(pages[0])[1].blocks.length,2);
+ assert.equal(pages[1][0].width,35);assert.equal(pages[1][0].align,'right');
+ assert.deepEqual([...inlineMediaIds(body)],['photo','video','audio']);
+ assert.equal(coverId(removeMedia(body,'photo')),'');assert.equal(documentPages(removeMedia(body,'photo')).length,2);
+ assert.equal(coverId(setCover(body,'video')),'video');
+});
+test('side by side media uses separate rows when widths exceed page width',()=>{
+ const body='[[media:a|75|row]]\n\n[[media:b|50|row]]';
+ const rows=mediaRows(documentPages(body)[0]);assert.equal(rows.length,2);
 });

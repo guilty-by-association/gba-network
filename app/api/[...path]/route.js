@@ -181,8 +181,8 @@ async function run(req,{params}){
   }
   if(path==='admin/submissions'&&method==='GET'){return response({submissions:await must(db.from('gba_submissions').select('id,subject,source_url,context,created_at,status').order('created_at',{ascending:false}).limit(200))})}
   if(path==='admin/reports'&&method==='POST'){
-   const v=await req.json(),title=clean(v.title,180),summary=clean(v.summary,500),body=clean(v.body,12000),source_url=validSource(v.source_url),status=v.status;
-   if(!title||!summary||!body||!source_url||!['Verified','Under review','Unverified'].includes(status)||v.attest!==true||prohibited(title+' '+summary+' '+body))return response({error:'A public-interest organizational report, public source, evidence status and privacy confirmation are required. Remove personal identifiers.'},400);
+   const v=await req.json(),title=clean(v.title,180),summary=clean(v.summary,500),body=clean(v.body,100000),source_url=validSource(v.source_url),status=v.status;
+   if(!title||!body||(v.source_url&&!source_url)||!['Verified','Under review','Unverified'].includes(status)||v.attest!==true||prohibited(title+' '+summary+' '+body))return response({error:'A report title, body, evidence status and editorial confirmation are required. Any provided URL must be HTTPS. Remove private identifiers.'},400);
    const tags=Array.isArray(v.tags)?[...new Set(v.tags.map(t=>clean(t,40)).filter(Boolean))].slice(0,12):[];
    const region=typeof v.region==='string'&&Object.hasOwn(regions,v.region)?v.region:'';
    const references_extra=Array.isArray(v.references_extra)?v.references_extra.slice(0,12).map(x=>({label:clean(x?.label,120),url:validSource(x?.url),kind:['Photo','Video','Document','Source'].includes(x?.kind)?x.kind:'Source'})).filter(x=>x.label&&x.url):[];
@@ -221,16 +221,17 @@ async function run(req,{params}){
       const name=clean(v.name,100),description=clean(v.description,1000);
       if(!name||prohibited(name+' '+description))return response({error:'Provide a public organizational category without private identifiers.'},400);
       data={name,description};
-      if(kind==='networks'){data.updated_at=time();data.source_url=validSource(v.source_url);if(!data.source_url)return response({error:'Public organizational source required.'},400)}
+      if(kind==='networks'){data.updated_at=time();data.source_url=validSource(v.source_url);if(v.source_url&&!data.source_url)return response({error:'Use a valid HTTPS source URL or leave it blank.'},400)}
       if(kind==='folders'){
        data.kind=['organization','public-role','topic'].includes(v.kind)?v.kind:'organization';data.parent_id=v.parent_id||null;data.published=v.published!==false;data.updated_at=time();data.source_url=validSource(v.source_url)||null;
-       if(data.kind==='public-role'&&(!data.source_url||v.attest!==true))return response({error:'Public professional role folders require a public source and editorial confirmation.'},400);
+       if(v.source_url&&!data.source_url)return response({error:'Use a valid HTTPS source URL or leave it blank.'},400);
+       if(data.kind==='public-role'&&v.attest!==true)return response({error:'Public professional role folders require editorial confirmation.'},400);
        if(data.parent_id){let next=data.parent_id;const seen=new Set(v.id?[v.id]:[]);while(next){if(seen.has(next)||!validId(next))return response({error:'Invalid folder hierarchy.'},400);seen.add(next);const parent=await must(db.from('gba_folders').select('parent_id').eq('id',next).maybeSingle());if(!parent)return response({error:'Parent not found.'},400);next=parent.parent_id}}
        if(data.kind!=='organization'&&v.id){const pinLinks=await must(db.from('gba_folder_links').select('id').eq('folder_id',v.id).eq('target_kind','pin').limit(1));if(pinLinks.length)return response({error:'Remove incident map links before changing folder type.'},400)}
       }
     }
-    if(v.id)await must(db.from(table).update(data).eq('id',v.id).select('id').single());else await must(db.from(table).insert(data));
-    return response({ok:true})
+    const saved=v.id?await must(db.from(table).update(data).eq('id',v.id).select('id').single()):await must(db.from(table).insert(data).select('id').single());
+    return response({ok:true,id:saved.id})
   }
   if(path==='admin/folder-links'&&['POST','DELETE'].includes(method)){
    const v=await req.json();if(method==='DELETE'){if(!validId(v.id))return response({error:'Invalid link.'},400);await must(db.from('gba_folder_links').delete().eq('id',v.id));return response({ok:true})}
