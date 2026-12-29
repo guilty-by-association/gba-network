@@ -3,6 +3,7 @@ import {NextResponse} from 'next/server';
 import {notifyDiscord} from '../../../lib/discord';
 import {validOrigin} from '../../../lib/origin.mjs';
 import {tickerSettings} from '../../../lib/ticker.mjs';
+import {lookupIncident} from '../../../lib/geocoding.mjs';
 import {adminClient,hash,makeToken,usernameOf,alias,clean,validSource,prohibited,must} from '../../../lib/backend';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -251,10 +252,7 @@ async function run(req,{params}){
    if(!key)return response({error:'MapTiler API key missing. Add MAPTILER_SERVER_KEY in Vercel, then redeploy.'},503);
    if(!q||q.length<3)return response({error:'Enter a public incident address or coordinates.'},400);
    if(!await limit(db,'place:'+p.id,20))return response({error:'Search limit reached.'},429);
-   const url=new URL('https://api.maptiler.com/geocoding/'+encodeURIComponent(q)+'.json');url.searchParams.set('key',key);url.searchParams.set('types','poi,street');url.searchParams.set('limit','5');url.searchParams.set('autocomplete','false');
-   const res=await fetch(url,{headers:{'User-Agent':'GBA-MapLookup/1.0'},cache:'no-store',signal:AbortSignal.timeout(8000)});if(res.status===401||res.status===403)return response({error:'MapTiler rejected the API key. Check its settings in MapTiler and Vercel.'},502);if(res.status===429)return response({error:'MapTiler request quota reached. Try again later.'},503);if(!res.ok)return response({error:'Address search unavailable.'},502);
-   const j=await res.json();
-   return response({results:(j.features||[]).filter(x=>x.place_type?.some(t=>['poi','street'].includes(t))&&Array.isArray(x.center)&&Number.isFinite(x.center[0])&&Number.isFinite(x.center[1])).map(x=>({name:x.place_name,longitude:x.center[0],latitude:x.center[1]}))})
+   try{return response(await lookupIncident(q,key))}catch(e){return response({error:e.status?e.message:'Address search unavailable.'},e.status||502)}
   }
   if(path==='admin/members'&&['POST','DELETE'].includes(method)){
    const v=await req.json();if(!validId(v.id)||v.id===p.id)return response({error:'The sole administrator cannot be removed or banned.'},400);
