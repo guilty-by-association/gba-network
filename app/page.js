@@ -19,7 +19,7 @@ const docs=[
 ['Evidence','Every accusation needs evidence. Cite the original source, date and relevant context. Separate what a source establishes from what it merely suggests. A screenshot without context or an unsupported accusation is not a finding.'],
 ['Classification','Verified: the stated finding is supported by corroborated evidence. Under review: the evidence is being assessed. Unverified: the claim has not been established. These labels apply to the evidence, not to a person’s legal guilt.'],
 ['Publication','The administrator reviews every report before publication. State the allegation plainly, show the supporting evidence and disclose material that contradicts it. Do not publish speculation as fact.'],
-['Privacy','No private residential addresses, personal workplaces, phone numbers, credentials or sensitive personal identifiers. No threats, harassment or calls to target a subject. No identifying records, photographs or map pins for anyone under 18.'],
+['Privacy','We do not endorse harassment & any publication of information is not to be used to do so.'],
 ['Corrections','If the evidence fails, the allegation must be corrected or withdrawn. Affected individuals may request correction or redaction through Redact Request. Relevant responses and contrary evidence belong in the record.']
 ];
 const legal=[
