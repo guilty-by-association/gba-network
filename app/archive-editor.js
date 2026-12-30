@@ -1,6 +1,6 @@
 'use client';
 import {PreviewMedia,PreviewPicker} from './record-preview';
-import {resolvePreview} from '../lib/record-preview.mjs';
+import {resolvePreview,pinThumbnailTextAllowed} from '../lib/record-preview.mjs';
 import {useState} from 'react';
 import {neighborsFor,availableTargets,relationshipEdges,networkLinkEndpoints,organizationIds,pinConnectionAllowed} from '../lib/network-graph.mjs';
 const kinds={folder:'Directory',report:'Report',media:'Gallery',pin:'Map pin',network:'Network'};
@@ -25,10 +25,11 @@ export function DirectoryThumbnail({entry,media,busy,request,perform,kind="folde
  const changed=value!==(entry.preview_media_id||null),valid=!value||!!selected;
  const save=()=>{
   if(busy||!changed||!valid)return;
+  if(kind==='pin'&&value&&!pinThumbnailTextAllowed(entry.name,entry.description,entry.label||'')){perform(async()=>{throw Error('Thumbnails are for public incident records without personal locations.')});return}
   if(value&&!confirm('Use this media as the public thumbnail? It will be visible on the public entry, even if the original is private.'))return;
   perform(async()=>{await request(endpoint,'POST',{id:entry.id,preview_media_id:value,attest:!!value});onSaved?.(value)},'Thumbnail saved.');
  };
- const upload=()=>{if(!file||busy||!confirm('Upload this image as the public thumbnail?'))return;perform(async()=>{
+ const upload=()=>{if(!file||busy)return;if(kind==='pin'&&!pinThumbnailTextAllowed(entry.name,entry.description,entry.label||'')){perform(async()=>{throw Error('Thumbnails are for public incident records without personal locations.')});return}if(!confirm('Upload this image as the public thumbnail?'))return;perform(async()=>{
   if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>52428800||!file.size)throw Error('Choose a JPEG, PNG or WebP image up to 50 MB.');
   const u=await request('/api/admin/media','POST',{title:label,caption:'',mime:file.type,size:file.size,scope:'thumbnail',attest:true});
   const res=await fetch(u.uploadUrl,{method:'PUT',headers:{'Content-Type':file.type,'Cache-Control':'max-age=0','x-upsert':'false'},body:file});
@@ -37,15 +38,16 @@ export function DirectoryThumbnail({entry,media,busy,request,perform,kind="folde
   await request(endpoint,'POST',{id:entry.id,preview_media_id:u.id,attest:true});onSaved?.(u.id);
   setFile(null);setInputKey(x=>x+1);setValue(u.id);
  },'Thumbnail uploaded.')};
- return <><section className="directory-thumbnail-editor">
+ const uploadControls=<div className="network-tabs"><input aria-label="Thumbnail image" key={inputKey} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e=>setFile(e.target.files[0]||null)}/><button className="outline" type="button" disabled={busy||!file} onClick={upload}>Upload & save</button></div>;
+ return <>{kind==='pin'&&<section className="pin-thumbnail-form"><h3>Marker Thumbnail</h3><label>Upload Thumbnail</label>{uploadControls}</section>}<section className="directory-thumbnail-editor">
   <span className="directory-thumbnail-sample">{selected?<PreviewMedia item={selected} compact/>:<span aria-hidden="true">▧</span>}</span>
-  <label className="directory-thumbnail-field">{label}<select value={value||''} disabled={busy} onChange={e=>setValue(e.target.value||null)}>
+  <label className="directory-thumbnail-field">{kind==='pin'?'Choose existing media':label}<select value={value||''} disabled={busy} onChange={e=>setValue(e.target.value||null)}>
    <option value="">No thumbnail</option>
    {value&&!selected&&<option value={value}>Unavailable</option>}
    {options.map(m=><option key={m.id} value={m.id}>{m.title}{m.scope==='library'&&!m.published?' · Library':''}</option>)}
   </select></label>
   {changed&&<button className="outline directory-thumbnail-save" type="button" disabled={busy||!valid} onClick={save}>Save thumbnail</button>}
- </section><details className="directory-upload"><summary>Upload thumbnail</summary><div className="network-tabs"><input aria-label="Thumbnail image" key={inputKey} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e=>setFile(e.target.files[0]||null)}/><button className="outline" type="button" disabled={busy||!file} onClick={upload}>Upload & save</button></div></details></>;
+ </section>{kind!=='pin'&&<details className="directory-upload"><summary>Upload thumbnail</summary>{uploadControls}</details>}</>;
 }
 export function DirectoryConnections({entry,nodes,edges,request,perform,busy,onOpen,kind="folder"}){
  const root=kind+':'+entry.id,[target,setTarget]=useState(''),[relationship,setRelationship]=useState(''),[source,setSource]=useState('');

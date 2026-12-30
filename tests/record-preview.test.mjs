@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {directoryGroups,resolvePreview,previewUrl,graphViewBox} from '../lib/record-preview.mjs';
+import {directoryGroups,resolvePreview,previewUrl,graphViewBox,pinThumbnailAllowed,pinThumbnailTextAllowed} from '../lib/record-preview.mjs';
 test('directory groups records, sorts names and separates media types',()=>{
  const records=[{kind:'media',mime:'video/mp4',title:'Video'},{kind:'pin',title:'Marker'},{kind:'folder',folderKind:'public-role',title:'Person'},{kind:'network',title:'Z'},{kind:'media',mime:'image/png',title:'Photo'},{kind:'network',title:'A'},{kind:'report',title:'Report'},{kind:'media',mime:'audio/mpeg',title:'Audio'},{kind:'folder',folderKind:'organization',title:'Organization'},{kind:'folder',folderKind:'topic',title:'Folder'}];
  const groups=directoryGroups(records);
@@ -56,4 +56,20 @@ test('marker thumbnail is independent from Gallery and overrides report cover',(
  assert.equal(resolvePreview(pin,[],[]),thumbnail);
  assert.equal(resolvePreview({...pin,thumbnail:{...thumbnail,ready:false}},[],[]),null);
  assert.equal(resolvePreview({...pin,thumbnail:{...thumbnail,url:'https://example.com'}},[],[]),null);
+});
+
+test('new and edited marker thumbnails allow approved independent images or ready selected media',()=>{
+ const image={ready:true,mime:'image/png',published:false};
+ for(const scope of ['gallery','library','thumbnail'])assert.equal(pinThumbnailAllowed({...image,scope}),true);
+ assert.equal(pinThumbnailAllowed({...image,scope:'thumbnail',ready:false}),false);
+ assert.equal(pinThumbnailAllowed({...image,scope:'report'}),false);
+ assert.equal(pinThumbnailAllowed({...image,scope:'library',mime:'audio/mpeg'}),false);
+ assert.equal(pinThumbnailAllowed({...image,scope:'gallery',mime:'audio/mpeg',published:true}),true);
+ assert.equal(pinThumbnailAllowed({...image,scope:'thumbnail',mime:'text/html'}),false);
+});
+
+test('marker thumbnails are for public incidents not personal location listings',()=>{
+ assert.equal(pinThumbnailTextAllowed('Road closure','Intersection near the public park','Incident'),true);
+ assert.equal(pinThumbnailTextAllowed('Private listing','123 Example Street','Incident'),false);
+ assert.equal(pinThumbnailTextAllowed('Person listing','Personal profile','Predator'),false);
 });

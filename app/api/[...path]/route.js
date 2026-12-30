@@ -1,3 +1,4 @@
+import {pinThumbnailAllowed,pinThumbnailTextAllowed} from '../../../lib/record-preview.mjs';
 import {validReceiptId,RECEIPT_BATCH} from '../../../lib/notification-state.mjs';
 import {readJson,canRename,nextUsernameChange,validUsername,USERNAME_COOLDOWN_MS} from '../../../lib/account-security.mjs';
 import {regions} from '../../../lib/regions';
@@ -229,13 +230,24 @@ async function run(req,{params}){
    if(method==='DELETE'){if(!validId(v.id))return response({error:'Select a marker first.'},400);await must(db.from('gba_map_pins').delete().eq('id',v.id));return response({ok:true})}
    if(typeof v.latitude!=='number'||typeof v.longitude!=='number'||!Number.isFinite(v.latitude)||!Number.isFinite(v.longitude)||Math.abs(v.latitude)>85||Math.abs(v.longitude)>180)return response({error:'Choose a valid map point.'},400);
    const name=clean(v.name,180),description=clean(v.description,3000),label_id=v.label_id||null;
-   if(label_id&&(!validId(label_id)||!await must(db.from('gba_pin_labels').select('id').eq('id',label_id).maybeSingle())))return response({error:'Label not found.'},400);
+   const pinLabel=label_id&&validId(label_id)?await must(db.from('gba_pin_labels').select('id,name').eq('id',label_id).maybeSingle()):null;
+   if(label_id&&!pinLabel)return response({error:'Label not found.'},400);
    if(!name)return response({error:'Enter a marker name.'},400);
    if(v.attest!==true)return response({error:'Confirm editorial standards.'},400);
    if(prohibited(name)||/\b\d{3}-\d{2}-\d{4}\b/.test(description))return response({error:'Remove private identifiers from the marker text.'},400);
    if(v.report_id&&(!validId(v.report_id)||!await must(db.from('gba_reports').select('id').eq('id',v.report_id).maybeSingle())))return response({error:'Report not found.'},400);
    const pin={label_id,name,description,report_id:v.report_id||null,latitude:Number(v.latitude.toFixed(6)),longitude:Number(v.longitude.toFixed(6)),updated_at:time()};
-   if(Object.hasOwn(v,'preview_media_id')){if(!await validPreview(db,v.preview_media_id))return response({error:'Choose published Gallery media.'},400);pin.preview_media_id=v.preview_media_id||null}
+   if(Object.hasOwn(v,'preview_media_id')){
+    const id=v.preview_media_id;
+    if(id!==null){if(!pinThumbnailTextAllowed(name,description,pinLabel?.name||'')||prohibited(name+' '+description))return response({error:'Thumbnails are for public incident records without personal locations or private identifiers.'},400);if(!validId(id)||v.preview_attest!==true)return response({error:'Confirm public thumbnail display.'},400);
+    const media=await must(db.from('gba_media').select('id,mime,scope,ready,published').eq('id',id).maybeSingle());
+    if(!pinThumbnailAllowed(media))return response({error:'Choose an approved thumbnail.'},400)}
+    pin.preview_media_id=id
+   }
+   if(v.id&&!Object.hasOwn(v,'preview_media_id')&&(!pinThumbnailTextAllowed(name,description,pinLabel?.name||'')||prohibited(name+' '+description))){
+    const current=await must(db.from('gba_map_pins').select('preview_media_id').eq('id',v.id).maybeSingle());
+    if(current?.preview_media_id)return response({error:'Remove the thumbnail before saving a marker containing personal-location information.'},400);
+   }
    const saved=v.id?await must(db.from('gba_map_pins').update(pin).eq('id',v.id).select('id').single()):await must(db.from('gba_map_pins').insert(pin).select('id').single());
    return response({ok:true,id:saved.id})
   }
@@ -305,6 +317,9 @@ async function run(req,{params}){
    const v=await readJson(req),id=v.preview_media_id;
    if(!validId(v.id)||!(id===null||validId(id)))return response({error:'Invalid thumbnail.'},400);
    if(id!==null){
+    if(isPin){const pin=await must(db.from('gba_map_pins').select('name,description,gba_pin_labels(name)').eq('id',v.id).maybeSingle());
+    if(!pin)return response({error:'Entry not found.'},404);
+    if(!pinThumbnailTextAllowed(pin.name,pin.description,pin.gba_pin_labels?.name||'')||prohibited(pin.name+' '+pin.description))return response({error:'Thumbnails are for public incident records without personal locations or private identifiers.'},400)}
     if(v.attest!==true)return response({error:'Confirm public display.'},400);
     const media=await must(db.from('gba_media').select('id,mime,scope,published').eq('id',id).eq('ready',true).maybeSingle());
     if(!media||!(thumbnailScope(media)||(isPin&&media.published&&['gallery','library'].includes(media.scope)&&media.mime?.startsWith('audio/'))))return response({error:'Choose an approved photo or video.'},400);

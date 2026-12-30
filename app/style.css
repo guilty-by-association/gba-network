@@ -547,3 +547,9 @@ button:not(.primary):not(.boot-ready):not(.brand):hover{background-color:#000;co
 .street-panel iframe{display:block;border:0;width:100%;flex:1;min-height:0;background:#111}
 .street-note{padding:7px 12px;font-size:11px;color:#bbb}
 @media(max-width:660px){.street-select{flex-wrap:wrap;justify-content:center;text-align:center}.street-bar{padding:8px}.atlas-modes button{padding:9px 8px}}
+
+.pin-thumbnail-form{display:grid;gap:12px;padding:12px 0;border-top:1px solid #333;border-bottom:1px solid #333}
+.pin-thumbnail-upload{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.pin-thumbnail-upload label{flex:1 1 220px;min-width:0}
+.pin-thumbnail-upload input[type=file]{width:100%;min-width:0}
+.pin-thumbnail-upload .record-thumbnail{object-fit:cover}
