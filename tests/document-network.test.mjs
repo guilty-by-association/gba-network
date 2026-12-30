@@ -64,3 +64,19 @@ test('child of a non-top branch is placed outward from its actual parent',()=>{
  const parent=p.get('b'),child=p.get('child'),dot=parent.x*child.x+parent.y*child.y;
  assert.ok(dot>0);assert.ok(Math.hypot(child.x,child.y)>Math.hypot(parent.x,parent.y));
 });
+
+test('people can connect to multiple networks and branch to organizations across scopes',async()=>{
+ const {networkLinkEndpoints,relationshipEdges,availableTargets,neighborsFor}=await import('../lib/network-graph.mjs');
+ const a=networkLinkEndpoints('folder','person','network','a');
+ const b=networkLinkEndpoints('network','b','folder','person');
+ const c=networkLinkEndpoints('folder','person','folder','organization');
+ assert.deepEqual(a,{network_id:'a',source_kind:'network',source_id:'a',target_kind:'folder',target_id:'person'});
+ assert.equal(b.network_id,'b');assert.equal(c.network_id,null);
+ const edges=relationshipEdges([a,b,c],[{id:'r',network_id:'b'}]);
+ assert.deepEqual(neighborsFor(edges,'folder:person').map(e=>e.other),['network:a','network:b','folder:organization']);
+ const web=revealedGraph('network:a',edges,new Set(['network:a','folder:person','network:b']));
+ assert.deepEqual([...web.levels.keys()],['network:a','folder:person','network:b','folder:organization','report:r']);
+ assert.deepEqual(availableTargets(['network:a','network:b','network:c','folder:person'],edges,'folder:person'),['network:c']);
+ assert.equal(networkLinkEndpoints('folder','person','pin','location'),null);
+ assert.equal(networkLinkEndpoints('folder','person','folder','person'),null);
+});

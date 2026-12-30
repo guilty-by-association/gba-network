@@ -2,9 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {directoryGroups,resolvePreview,previewUrl,graphViewBox} from '../lib/record-preview.mjs';
 test('directory groups records, sorts names and separates media types',()=>{
- const records=[{kind:'media',mime:'video/mp4',title:'Video'},{kind:'pin',title:'Marker'},{kind:'folder',folderKind:'public-role',title:'Person'},{kind:'network',title:'Z'},{kind:'media',mime:'image/png',title:'Photo'},{kind:'network',title:'A'},{kind:'report',title:'Report'}];
+ const records=[{kind:'media',mime:'video/mp4',title:'Video'},{kind:'pin',title:'Marker'},{kind:'folder',folderKind:'public-role',title:'Person'},{kind:'network',title:'Z'},{kind:'media',mime:'image/png',title:'Photo'},{kind:'network',title:'A'},{kind:'report',title:'Report'},{kind:'media',mime:'audio/mpeg',title:'Audio'},{kind:'folder',folderKind:'organization',title:'Organization'},{kind:'folder',folderKind:'topic',title:'Folder'}];
  const groups=directoryGroups(records);
- assert.deepEqual(groups.map(g=>g.title),['Networks','People','Photos','Markers','Reports','Videos']);
+ assert.deepEqual(groups.map(g=>g.title),['Networks','People','Organizations','Reports','Markers','Folders','Photos','Videos','Audio']);
  assert.deepEqual(groups[0].items.map(x=>x.title),['A','Z']);
 });
 test('preview is only resolved for published ready gallery media',()=>{
@@ -40,4 +40,12 @@ test('people and organizations get their assigned photo in the grouped directory
  assert.equal(resolvePreview(groups[1].items.find(x=>x.title==='Organization'),media),orgPhoto);
  assert.equal(resolvePreview(groups[1].items.find(x=>x.title==='No thumbnail'),media),null);
  assert.equal(resolvePreview(groups[0].items[0],[{...personPhoto,published:false},orgPhoto]),null);
+});
+
+test('a standalone approved directory thumbnail can render without Gallery membership',()=>{
+ const thumbnail={id:'abcd',url:'/api/media/abcd',mime:'image/png',ready:true,published:true};
+ const item={kind:'folder',folderKind:'public-role',preview_media_id:'abcd',thumbnail};
+ assert.equal(resolvePreview(item,[]),thumbnail);
+ assert.equal(resolvePreview({...item,thumbnail:{...thumbnail,published:false}},[]),null);
+ assert.equal(resolvePreview({...item,preview_media_id:'other'},[]),null);
 });

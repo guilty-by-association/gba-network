@@ -7,6 +7,7 @@ import {validOrigin} from '../../../lib/origin.mjs';
 import {tickerSettings} from '../../../lib/ticker.mjs';
 import {inlineMediaIds} from '../../../lib/document-blocks.mjs';
 import {lookupIncident} from '../../../lib/geocoding.mjs';
+import {networkLinkEndpoints} from '../../../lib/network-graph.mjs';
 import {adminClient,hash,makeToken,usernameOf,alias,clean,validSource,prohibited,must} from '../../../lib/backend';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -19,7 +20,7 @@ const bucket='gba-library';
 const mediaTypes=['image/jpeg','image/png','image/webp','video/mp4','video/webm','audio/mpeg','audio/wav','audio/x-wav','audio/ogg','audio/mp4','audio/webm'];
 const mediaSelect='id,title,caption,mime,ready,published,created_at,scope,published_at';
 const mediaUrl=id=>'/api/media/'+id;
-const archiveTables={folder:'gba_folders',report:'gba_reports',media:'gba_media',pin:'gba_map_pins'};
+const archiveTables={folder:'gba_folders',report:'gba_reports',media:'gba_media',pin:'gba_map_pins',network:'gba_networks'};
 async function exists(db,kind,id){return validId(id)&&archiveTables[kind]&&!!await must(db.from(archiveTables[kind]).select('id').eq('id',id).maybeSingle())}
 function visibleFolders(rows){const all=new Map(rows.map(x=>[x.id,x]));return rows.filter(x=>{const seen=new Set();while(x){if(!x.published||seen.has(x.id))return false;seen.add(x.id);if(!x.parent_id)return true;x=all.get(x.parent_id)}return false})}
 const forbidden=()=>response({error:'Administrator required.'},403);
@@ -34,6 +35,16 @@ async function person(req,db){
 async function limit(db,key,max){return await must(db.rpc('gba_rate_limit',{p_bucket:hash(key),p_max:max}))}
 async function validPreview(db,id){return id==null||id===''||(validId(id)&&!!await must(db.from('gba_media').select('id').eq('id',id).eq('ready',true).eq('published',true).maybeSingle()))}
 const publicPreview=(x,ids)=>({...x,preview_media_id:ids.has(x.preview_media_id)?x.preview_media_id:null});
+const thumbnailKinds=['organization','public-role'];
+const thumbnailMime=m=>/^(image|video)\//.test(m||'');
+const thumbnailScope=m=>['gallery','library','thumbnail'].includes(m.scope)&&thumbnailMime(m.mime);
+const publicThumbnail=(folder,thumbs,ids)=>{const item=thumbnailKinds.includes(folder.kind)?thumbs.get(folder.preview_media_id):null;return item?{...folder,thumbnail:{id:item.id,mime:item.mime,url:mediaUrl(item.id),title:'Directory thumbnail',ready:true,published:true}}:publicPreview(folder,ids)};
+async function publiclyUsedThumbnail(db,id){
+ const candidates=await must(db.from('gba_folders').select('id').eq('preview_media_id',id).in('kind',thumbnailKinds).eq('published',true));
+ if(!candidates.length)return false;
+ const ids=new Set(candidates.map(x=>x.id)),folders=await must(db.from('gba_folders').select('id,parent_id,published'));
+ return visibleFolders(folders).some(x=>ids.has(x.id));
+}
 async function run(req,{params}){
  try {
  const path=(await params).path.join('/'),method=req.method;
@@ -46,16 +57,16 @@ async function run(req,{params}){
  return response({pins:pins.filter(x=>!x.report_id||x.gba_reports?.published).map(({gba_reports,gba_pin_labels,...x})=>({...publicPreview(x,mediaIds),label:gba_pin_labels?.name||'',report_title:gba_reports?.title||''}))})
  }
  if(path==='gallery'&&method==='GET'){
- const items=await must(db.from('gba_media').select(mediaSelect).eq('ready',true).eq('published',true).order('created_at',{ascending:false}));
+ const items=await must(db.from('gba_media').select(mediaSelect).eq('ready',true).eq('published',true).neq('scope','thumbnail').order('created_at',{ascending:false}));
  return response({items:items.map(x=>({...x,url:mediaUrl(x.id)}))})
  }
  if(path.startsWith('media/')&&method==='GET'){
  const id=path.split('/')[1];if(!validId(id))return response({error:'Not found.'},404);
- const item=await must(db.from('gba_media').select('object_path,ready,published').eq('id',id).maybeSingle());
+ const item=await must(db.from('gba_media').select('object_path,ready,published,scope,mime').eq('id',id).maybeSingle());
  if(!item?.ready)return response({error:'Not found.'},404);
- if(!item.published){
+ if(!item.published||item.scope==='thumbnail'){
  const user=await person(req,db);
- if(!user?.admin){const links=await must(db.from('gba_report_media').select('gba_reports!inner(published)').eq('media_id',id).eq('gba_reports.published',true).limit(1));if(!links.length)return response({error:'Not found.'},404)}
+ if(!user?.admin){const links=await must(db.from('gba_report_media').select('gba_reports!inner(published)').eq('media_id',id).eq('gba_reports.published',true).limit(1));if(!links.length&&(!thumbnailScope(item)||!await publiclyUsedThumbnail(db,id)))return response({error:'Not found.'},404)}
  }
  const signed=await must(db.storage.from(bucket).createSignedUrl(item.object_path,120));
  return NextResponse.redirect(signed.signedUrl,{status:307,headers:{'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer'}})
@@ -67,10 +78,12 @@ async function run(req,{params}){
  must(db.from('gba_announcements').select('*').eq('published',true).order('updated_at',{ascending:false})),must(db.from('gba_folder_links').select('*')),must(db.from('gba_network_links').select('*'))
  ]);const folders=visibleFolders(allFolders);const folderIds=new Set(folders.map(f=>f.id));const organizations=new Set(folders.filter(f=>{while(f){if(f.kind!=='organization')return false;f=f.parent_id?folders.find(x=>x.id===f.parent_id):null}return true}).map(f=>f.id));const attachments=await must(db.from('gba_report_media').select('report_id,gba_reports!inner(published),gba_media!inner('+mediaSelect+')').eq('gba_reports.published',true).eq('gba_media.ready',true));
  const publicReports=reports.map(r=>({...r,source_url:validSource(r.source_url),references_extra:(Array.isArray(r.references_extra)?r.references_extra:[]).map(x=>({...x,url:validSource(x?.url)})),folder_id:folderIds.has(r.folder_id)?r.folder_id:null,attachments:attachments.filter(a=>a.report_id===r.id).map(a=>({...a.gba_media,url:mediaUrl(a.gba_media.id)}))}));const reportIds=new Set(publicReports.map(r=>r.id));
- const publicMedia=await must(db.from('gba_media').select('id').eq('ready',true).eq('published',true));const mediaIds=new Set(publicMedia.map(x=>x.id));
+ const publicMedia=await must(db.from('gba_media').select('id').eq('ready',true).eq('published',true).neq('scope','thumbnail'));const mediaIds=new Set(publicMedia.map(x=>x.id));
+ const thumbIds=[...new Set(folders.filter(f=>thumbnailKinds.includes(f.kind)&&f.preview_media_id).map(f=>f.preview_media_id))];
+ const thumbs=new Map((thumbIds.length?await must(db.from('gba_media').select('id,mime,scope').eq('ready',true).in('id',thumbIds)):[]).filter(thumbnailScope).map(x=>[x.id,x]));
  const publicPins=await must(db.from('gba_map_pins').select('id,report_id'));const pinIds=new Set(publicPins.filter(x=>!x.report_id||reportIds.has(x.report_id)).map(x=>x.id));
  const visible=(kind,id)=>kind==='folder'?folderIds.has(id):kind==='report'?reportIds.has(id):kind==='media'?mediaIds.has(id):kind==='pin'?pinIds.has(id):kind==='network'?networks.some(n=>n.id===id):false;
- return response({reports:publicReports,folders:folders.map(x=>({...publicPreview(x,mediaIds),source_url:validSource(x.source_url)})),networks:networks.map(x=>({...publicPreview(x,mediaIds),source_url:validSource(x.source_url)})),announcements:announcements.map(x=>publicPreview(x,mediaIds)),folderLinks:folderLinks.filter(x=>folderIds.has(x.folder_id)&&(x.target_kind!=='pin'||organizations.has(x.folder_id))&&visible(x.target_kind,x.target_id)),networkLinks:networkLinks.filter(x=>visible(x.source_kind,x.source_id)&&visible(x.target_kind,x.target_id)).map(x=>({...x,source_url:validSource(x.source_url)}))})}
+ return response({reports:publicReports,folders:folders.map(x=>({...publicThumbnail(x,thumbs,mediaIds),source_url:validSource(x.source_url)})),networks:networks.map(x=>({...publicPreview(x,mediaIds),source_url:validSource(x.source_url)})),announcements:announcements.map(x=>publicPreview(x,mediaIds)),folderLinks:folderLinks.filter(x=>folderIds.has(x.folder_id)&&(x.target_kind!=='pin'||organizations.has(x.folder_id))&&visible(x.target_kind,x.target_id)),networkLinks:networkLinks.filter(x=>visible(x.source_kind,x.source_id)&&visible(x.target_kind,x.target_id)).map(x=>({...x,source_url:validSource(x.source_url)}))})}
  if(path==='redactions'&&method==='POST'){
   const ip=req.headers.get('x-vercel-forwarded-for')||req.headers.get('x-forwarded-for')?.split(',')[0]||'unknown';
   if(!await limit(db,'redact:'+ip,8))return response({error:'Too many requests.'},429);
@@ -226,8 +239,8 @@ async function run(req,{params}){
    return response({items:items.map(x=>({...x,url:mediaUrl(x.id)}))})
   }
   if(path==='admin/media'&&method==='POST'){
-   const v=await readJson(req),title=clean(v.title,180),caption=clean(v.caption,1000),scope=['report','gallery','library'].includes(v.scope)?v.scope:'library';
-   if(!title||!mediaTypes.includes(v.mime)||v.attest!==true||prohibited(title+' '+caption)||!Number.isInteger(v.size)||v.size<1||v.size>52428800)return response({error:'Choose an approved photo or video up to 50 MB and confirm editorial standards.'},400);
+   const v=await readJson(req),title=clean(v.title,180),caption=clean(v.caption,1000),scope=['report','gallery','library','thumbnail'].includes(v.scope)?v.scope:'library';
+   if(!title||!mediaTypes.includes(v.mime)||(scope==='thumbnail'&&!v.mime.startsWith('image/'))||v.attest!==true||prohibited(title+' '+caption)||!Number.isInteger(v.size)||v.size<1||v.size>52428800)return response({error:'Choose an approved photo or video up to 50 MB and confirm editorial standards.'},400);
    const id=crypto.randomUUID(),object_path=id;
    const upload=await must(db.storage.from(bucket).createSignedUploadUrl(object_path));
    await must(db.from('gba_media').insert({id,object_path,title,caption,mime:v.mime,scope}));
@@ -242,7 +255,7 @@ async function run(req,{params}){
   }
   if(path==='admin/media/publish'&&method==='POST'){
    const v=await readJson(req);if(!validId(v.id)||typeof v.published!=='boolean')return response({error:'Invalid media.'},400);
-   await must(db.from('gba_media').update({published:v.published,published_at:v.published?time():null}).eq('id',v.id).eq('ready',true).neq('scope','report').select('id').single());return response({ok:true})
+   await must(db.from('gba_media').update({published:v.published,published_at:v.published?time():null}).eq('id',v.id).eq('ready',true).neq('scope','report').neq('scope','thumbnail').select('id').single());return response({ok:true})
   }
   if(path==='admin/media'&&method==='DELETE'){
    const v=await readJson(req);if(!validId(v.id))return response({error:'Invalid media.'},400);
@@ -268,7 +281,7 @@ async function run(req,{params}){
    if(v.id&&!validId(v.id))return response({error:'Invalid report ID.'},400);
    const mediaIds=Array.isArray(v.media_ids)?[...new Set(v.media_ids)]:[];
    if(mediaIds.length>30||mediaIds.some(id=>!validId(id))||[...inlineMediaIds(body)].some(id=>!mediaIds.includes(id)))return response({error:'Invalid attachments.'},400);
-   if(mediaIds.length){const found=await must(db.from('gba_media').select('id').in('id',mediaIds).eq('ready',true));if(found.length!==mediaIds.length)return response({error:'An attachment is unavailable.'},400)}
+   if(mediaIds.length){const found=await must(db.from('gba_media').select('id').in('id',mediaIds).eq('ready',true).neq('scope','thumbnail'));if(found.length!==mediaIds.length)return response({error:'An attachment is unavailable.'},400)}
    const saved=v.id?await must(db.from('gba_reports').update(report).eq('id',v.id).select('id').single()):await must(db.from('gba_reports').insert(report).select('id').single());
    if(Array.isArray(v.media_ids)){await must(db.from('gba_report_media').delete().eq('report_id',saved.id));if(mediaIds.length)await must(db.from('gba_report_media').insert(mediaIds.map(media_id=>({report_id:saved.id,media_id}))))}
    return response({ok:true});
@@ -287,8 +300,8 @@ async function run(req,{params}){
    if(!validId(v.id)||!(id===null||validId(id)))return response({error:'Invalid thumbnail.'},400);
    if(id!==null){
     if(v.attest!==true)return response({error:'Confirm public display.'},400);
-    const media=await must(db.from('gba_media').select('id,mime').eq('id',id).eq('ready',true).eq('published',true).maybeSingle());
-    if(!media||! /^(image|video)\//.test(media.mime))return response({error:'Choose a published photo or video.'},400);
+    const media=await must(db.from('gba_media').select('id,mime,scope').eq('id',id).eq('ready',true).maybeSingle());
+    if(!media||!thumbnailScope(media))return response({error:'Choose an approved photo or video.'},400);
    }
    const saved=await must(db.from('gba_folders').update({preview_media_id:id}).eq('id',v.id).in('kind',['organization','public-role']).select('id').maybeSingle());
    if(!saved)return response({error:'Directory entry not found.'},404);
@@ -330,11 +343,15 @@ async function run(req,{params}){
   }
   if(path==='admin/network-links'&&['POST','DELETE'].includes(method)){
    const v=await readJson(req);if(method==='DELETE'){if(!validId(v.id))return response({error:'Invalid link.'},400);await must(db.from('gba_network_links').delete().eq('id',v.id));return response({ok:true})}
-   if(v.network_id!==null&&(!validId(v.network_id)||!await must(db.from('gba_networks').select('id').eq('id',v.network_id).maybeSingle())))return response({error:'Network not found.'},400);
-   const sourceOk=v.source_kind==='network'?v.network_id!==null&&v.source_id===v.network_id:['folder','report','media'].includes(v.source_kind)&&await exists(db,v.source_kind,v.source_id);
+   const endpoints=networkLinkEndpoints(v.source_kind,v.source_id,v.target_kind,v.target_id);
    const relationship=clean(v.relationship,180)||'Connected',source_url=v.source_url?validSource(v.source_url):'';
-   if(!sourceOk||!['folder','report','media'].includes(v.target_kind)||!await exists(db,v.target_kind,v.target_id)||(v.source_url&&!source_url)||prohibited(relationship)||(v.source_kind===v.target_kind&&v.source_id===v.target_id))return response({error:'Select distinct records and a valid optional source.'},400);
-   await must(db.from('gba_network_links').upsert({network_id:v.network_id,source_kind:v.source_kind,source_id:v.source_id,target_kind:v.target_kind,target_id:v.target_id,relationship,source_url},{onConflict:'network_id,source_kind,source_id,target_kind,target_id'}));return response({ok:true})
+   if(!endpoints||!await exists(db,endpoints.source_kind,endpoints.source_id)||!await exists(db,endpoints.target_kind,endpoints.target_id)||(v.source_url&&!source_url)||prohibited(relationship))return response({error:'Select distinct records and a valid optional source.'},400);
+   // Existing connections may be filed under a different network. Do not duplicate them.
+   const {source_kind,source_id,target_kind,target_id}=endpoints;
+   const forward=await must(db.from('gba_network_links').select('id').eq('source_kind',source_kind).eq('source_id',source_id).eq('target_kind',target_kind).eq('target_id',target_id).limit(1));
+   const reverse=await must(db.from('gba_network_links').select('id').eq('source_kind',target_kind).eq('source_id',target_id).eq('target_kind',source_kind).eq('target_id',source_id).limit(1));
+   if(forward.length||reverse.length)return response({ok:true});
+   await must(db.from('gba_network_links').upsert({...endpoints,relationship,source_url},{onConflict:'network_id,source_kind,source_id,target_kind,target_id'}));return response({ok:true})
   }
   if(path==='admin/place-search'&&method==='POST'){
    const v=await readJson(req),q=clean(v.query,180),key=process.env.MAPTILER_SERVER_KEY;
