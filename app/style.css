@@ -529,6 +529,11 @@ button:not(.primary):not(.boot-ready):not(.brand):hover{background-color:#000;co
 .network-node foreignObject .record-thumbnail{width:100%;height:100%;object-fit:contain;border:0}
 .network-inspector .record-preview-media{width:100%}
 .pin-preview-photo{max-width:100%;max-height:180px;object-fit:contain}
-.directory-thumbnail-editor{display:grid;gap:8px;padding:12px 0;border-bottom:1px solid #444}
-.directory-thumbnail-editor>.outline{justify-self:start}
+.directory-thumbnail-editor{display:flex;align-items:center;gap:14px;padding:16px 0;border-bottom:1px solid #444;min-width:0;flex-wrap:wrap}
+.directory-thumbnail-sample{width:64px;height:46px;flex:0 0 64px;display:grid;place-items:center;border:1px solid #444;color:#999;font-size:22px}
+.directory-thumbnail-sample .record-thumbnail{width:100%;height:100%;border:0}
+.directory-thumbnail-field{display:grid;gap:6px;min-width:0;width:min(300px,100%);flex:1 1 210px;max-width:300px;font-size:.85rem;color:#ddd}
+.directory-thumbnail-field select{width:100%;min-width:0;height:42px;padding:9px 12px}
+.directory-thumbnail-save{align-self:end;min-height:42px;padding:9px 14px;white-space:nowrap}
+@media(max-width:520px){.directory-thumbnail-editor{gap:10px}.directory-thumbnail-field{flex-basis:150px}.directory-thumbnail-save{margin-left:74px}}
 .archive-admin-list .record-choice .record-thumbnail{width:44px;height:40px}

@@ -16,11 +16,23 @@ function EntryForm({entry,setEntry,workspace,media,mode,onSave,onCancel,busy,upl
  return <form className="form entry-form" onSubmit={e=>{e.preventDefault();onSave()}}><h3>{entry.id?'Edit':mode==='network'?'New Network':mode==='person'?'New Person':'New Directory Entry'}</h3><label>Name<input required maxLength={100} value={entry.name} onChange={e=>update('name',e.target.value)}/></label>{mode!=='network'&&<>{mode!=='person'&&<label>Type<select value={entry.kind||'organization'} onChange={e=>update('kind',e.target.value)}><option value="organization">Organization</option><option value="public-role">Person (public role)</option><option value="topic">Topic / Folder</option></select></label>}<label>Inside<select value={entry.parent_id||''} onChange={e=>update('parent_id',e.target.value)}><option value="">Directory root</option>{workspace.folders.filter(x=>x.id!==entry.id).map(x=><option value={x.id} key={x.id}>{x.name}</option>)}</select></label></>}<label>Description (optional)<textarea rows={3} maxLength={1000} value={entry.description||''} onChange={e=>update('description',e.target.value)}/></label><PreviewPicker media={media} value={entry.preview_media_id} onChange={v=>update("preview_media_id",v)} disabled={!!uploadBusy} label={thumbnail?"Directory thumbnail (optional)":"Preview media (optional)"} thumbnailOnly={thumbnail}/><label>Source URL (optional)<input type="url" value={entry.source_url||''} onChange={e=>update('source_url',e.target.value)}/></label>{mode!=='network'&&<>{entry.kind==='public-role'&&<label className="check"><input type="checkbox" checked={!!entry.attest} onChange={e=>update('attest',e.target.checked)}/> Adult public role; no private identifying information.</label>}<label className="check"><input type="checkbox" checked={entry.published!==false} onChange={e=>update('published',e.target.checked)}/> Public</label></>}<div className="network-tabs"><button type="submit" className="primary" disabled={busy}>Save {mode==='network'?'Network':'Entry'}</button><button className="outline" type="button" onClick={onCancel}>Cancel</button></div></form>
 }
 function DirectoryThumbnail({entry,media,busy,request,perform}){
- const [value,setValue]=useState(entry.preview_media_id||null),[attest,setAttest]=useState(false);
- const changed=value!==(entry.preview_media_id||null),valid=!value||media.some(m=>m.id===value&&m.ready&&m.published&&/^(image|video)\//.test(m.mime||''));
- return <section className="directory-thumbnail-editor"><PreviewPicker media={media} value={value} onChange={v=>{setValue(v);setAttest(false)}} disabled={busy} label="Directory thumbnail" thumbnailOnly/>
- {changed&&value&&<label className="check"><input type="checkbox" checked={attest} onChange={e=>setAttest(e.target.checked)}/> Approved for public display</label>}
- <button className="outline" type="button" disabled={busy||!changed||!valid||(value&&!attest)} onClick={()=>perform(()=>request('/api/admin/directory-thumbnail','POST',{id:entry.id,preview_media_id:value,attest}),'Thumbnail saved.')}>Save thumbnail</button>
+ const [value,setValue]=useState(entry.preview_media_id||null);
+ const options=media.filter(m=>m.ready&&m.published&&/^(image|video)\//.test(m.mime||''));
+ const selected=options.find(m=>m.id===value);
+ const changed=value!==(entry.preview_media_id||null),valid=!value||!!selected;
+ const save=()=>{
+  if(busy||!changed||!valid)return;
+  if(value&&!confirm('Use this media as the public Directory thumbnail?'))return;
+  perform(()=>request('/api/admin/directory-thumbnail','POST',{id:entry.id,preview_media_id:value,attest:!!value}),'Thumbnail saved.');
+ };
+ return <section className="directory-thumbnail-editor">
+  <span className="directory-thumbnail-sample">{selected?<PreviewMedia item={selected} compact/>:<span aria-hidden="true">▧</span>}</span>
+  <label className="directory-thumbnail-field">Directory thumbnail<select value={value||''} disabled={busy} onChange={e=>setValue(e.target.value||null)}>
+   <option value="">No thumbnail</option>
+   {value&&!selected&&<option value={value}>Unavailable / not public</option>}
+   {options.map(m=><option key={m.id} value={m.id}>{m.title}</option>)}
+  </select></label>
+  {changed&&<button className="outline directory-thumbnail-save" type="button" disabled={busy||!valid} onClick={save}>Save thumbnail</button>}
  </section>;
 }
 export default function ArchiveEditor({workspace,reports,media,request,perform,busy,mode='network',initialId='',onOpenRecord}){
