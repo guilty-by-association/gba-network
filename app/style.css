@@ -529,3 +529,8 @@ button:not(.primary):not(.boot-ready):not(.brand):hover{background-color:#000;co
 .network-node foreignObject .record-thumbnail{width:100%;height:100%;object-fit:contain;border:0}
 .network-inspector .record-preview-media{width:100%}
 .pin-preview-photo{max-width:100%;max-height:180px;object-fit:contain}
+.person-preview-editor{border-top:1px solid #444;padding:12px 0;display:grid;gap:10px}
+.person-preview-editor h3,.person-preview-editor h4{margin:0}
+.person-preview-editor .direct-upload{margin:0}
+.person-preview-editor .record-preview-media{max-height:240px}
+.archive-admin-list .record-choice .record-thumbnail{width:44px;height:40px}

@@ -20,3 +20,12 @@ test('graph viewbox keeps scale fixed while centering another node',()=>{
  const before=graphViewBox(camera,vp).split(' '),after=graphViewBox({...camera,x:340,y:-240},vp).split(' ');
  assert.deepEqual(before.slice(2),after.slice(2));assert.notDeepEqual(before.slice(0,2),after.slice(0,2));
 });
+test('person previews resolve for photo, video and audio without exposing unpublished files',()=>{
+ const person={kind:'folder',folderKind:'public-role',preview_media_id:'abcd'};
+ for(const mime of ['image/webp','video/mp4','audio/mpeg']){
+  const media={id:'abcd',mime,ready:true,published:true,url:'/api/media/abcd'};
+  assert.equal(resolvePreview(person,[media]),media);
+  assert.equal(resolvePreview(person,[{...media,published:false}]),null);
+ }
+ assert.equal(resolvePreview({...person,preview_media_id:null},[]),null);
+});
