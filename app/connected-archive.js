@@ -17,7 +17,7 @@ function getItems(data,records,networkView=false){return [
 ]}
 export function ConnectedRecords({data,records,kind,id,onOpen,onGraph}){
  const items=[...getItems(data,records),...data.networks.map(n=>({...n,kind:'network',title:n.name}))],map=new Map(items.map(x=>[key(x.kind,x.id),x]));
- const active=key(kind,id),edges=relationshipEdges(data.networkLinks,records);
+ const active=key(kind,id),edges=relationshipEdges(data.networkLinks,records,data.pins);
  const seen=new Set(),related=neighborsFor(edges,active).filter(e=>{if(!map.has(e.other)||seen.has(e.other))return false;seen.add(e.other);return true});
  if(!related.length&&!onGraph)return null;
  return <section className="connected-records"><div className="line"><h3>Connected With</h3>{onGraph&&<button className="outline" onClick={()=>onGraph(kind,id)}>View Network ↗</button>}</div>{related.map(e=>{const item=map.get(e.other);return <div className="connected-record" key={e.other}><button type="button" onClick={()=>onOpen(item.kind,item.id)}>{!directoryOnlyThumbnail(item)&&<PreviewMedia item={resolvePreview(item,data.gallery,records)} compact/>}<span className="record-row-copy"><strong>{item.title}</strong><small>{itemLabel(item)} · {e.relationship||'Connected'}</small></span><span aria-hidden="true">↗</span></button>{e.source_url&&<a href={e.source_url} target="_blank" rel="noreferrer">Source ↗</a>}</div>})}</section>
@@ -52,7 +52,7 @@ export function NetworkGraph({data,records,onOpen,initialId,initialKind}){
  const [network,setNetwork]=useState(initialId?key(initialKind||'network',initialId):''),[selected,setSelected]=useState(''),[query,setQuery]=useState(''),[expanded,setExpanded]=useState(new Set());
  const [camera,setCamera]=useState({x:0,y:0,zoom:1}),[viewport,setViewport]=useState({width:740,height:540});const drag=useRef(null),svg=useRef(null);
  const rootKey=network,items=[...data.networks.map(x=>({...x,kind:'network',title:x.name})),...getItems(data,records,true)],map=new Map(items.map(x=>[key(x.kind,x.id),x])),n=map.get(rootKey);
- const edges=n?relationshipEdges(data.networkLinks,records).filter(e=>map.has(e.source)&&map.has(e.target)):[];
+ const edges=n?relationshipEdges(data.networkLinks,records,data.pins).filter(e=>map.has(e.source)&&map.has(e.target)):[];
  const revealed=revealedGraph(rootKey,edges,expanded),positions=radialPositions(revealed.levels,revealed.parents),animated=useGraphAnimation(positions,revealed.parents,network);
  const activeKey=selected||rootKey,active=map.get(activeKey),pos=k=>animated.positions.get(k)||{...(animated.positions.get(revealed.parents.get(k))||positions.get(k)),opacity:0};
  useLayoutEffect(()=>{const el=svg.current;if(!el)return;const measure=()=>{const r=el.getBoundingClientRect();if(r.width&&r.height)setViewport({width:r.width,height:r.height})};measure();const observer=new ResizeObserver(measure);observer.observe(el);return()=>observer.disconnect()},[rootKey,!!n]);

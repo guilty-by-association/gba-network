@@ -49,3 +49,11 @@ test('a standalone approved directory thumbnail can render without Gallery membe
  assert.equal(resolvePreview({...item,thumbnail:{...thumbnail,published:false}},[]),null);
  assert.equal(resolvePreview({...item,preview_media_id:'other'},[]),null);
 });
+
+test('marker thumbnail is independent from Gallery and overrides report cover',()=>{
+ const thumbnail={id:'abcd',url:'/api/media/abcd',mime:'image/png',ready:true,published:true};
+ const pin={kind:'pin',preview_media_id:thumbnail.id,thumbnail,report_id:'r'};
+ assert.equal(resolvePreview(pin,[],[]),thumbnail);
+ assert.equal(resolvePreview({...pin,thumbnail:{...thumbnail,ready:false}},[],[]),null);
+ assert.equal(resolvePreview({...pin,thumbnail:{...thumbnail,url:'https://example.com'}},[],[]),null);
+});

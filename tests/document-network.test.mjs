@@ -77,6 +77,20 @@ test('people can connect to multiple networks and branch to organizations across
  const web=revealedGraph('network:a',edges,new Set(['network:a','folder:person','network:b']));
  assert.deepEqual([...web.levels.keys()],['network:a','folder:person','network:b','folder:organization','report:r']);
  assert.deepEqual(availableTargets(['network:a','network:b','network:c','folder:person'],edges,'folder:person'),['network:c']);
- assert.equal(networkLinkEndpoints('folder','person','pin','location'),null);
+ assert.ok(networkLinkEndpoints('folder','person','pin','location')); // folder subtype is checked separately
  assert.equal(networkLinkEndpoints('folder','person','folder','person'),null);
+});
+
+test('incident pins can branch from networks, organizations, reports and media, not person folders',async()=>{
+ const {networkLinkEndpoints,relationshipEdges,organizationIds,pinConnectionAllowed,neighborsFor}=await import('../lib/network-graph.mjs');
+ const organizations=organizationIds([{id:'org',kind:'organization'},{id:'person',kind:'public-role'},{id:'nested',kind:'organization',parent_id:'person'},{id:'child',kind:'organization',parent_id:'org'}]);
+ assert.deepEqual([...organizations],['org','child']);
+ assert.equal(pinConnectionAllowed('pin','p','folder','person',organizations),false);
+ assert.equal(pinConnectionAllowed('folder','nested','pin','p',organizations),false);
+ assert.equal(pinConnectionAllowed('pin','p','folder','child',organizations),true);
+ assert.equal(networkLinkEndpoints('pin','p','pin','q'),null);
+ const links=[networkLinkEndpoints('pin','p','network','n'),networkLinkEndpoints('folder','org','pin','p'),networkLinkEndpoints('pin','p','media','m')];
+ assert.equal(links[0].source_kind,'network');
+ const edges=relationshipEdges(links,[],[{id:'p',report_id:'r'}]);
+ assert.deepEqual(neighborsFor(edges,'pin:p').map(e=>e.other),['network:n','folder:org','media:m','report:r']);
 });
