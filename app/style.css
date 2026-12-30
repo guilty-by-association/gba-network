@@ -537,3 +537,13 @@ button:not(.primary):not(.boot-ready):not(.brand):hover{background-color:#000;co
 .directory-thumbnail-save{align-self:end;min-height:42px;padding:9px 14px;white-space:nowrap}
 @media(max-width:520px){.directory-thumbnail-editor{gap:10px}.directory-thumbnail-field{flex-basis:150px}.directory-thumbnail-save{margin-left:74px}}
 .archive-admin-list .record-choice .record-thumbnail{width:44px;height:40px}
+
+/* Street View is a separate viewer above the retained Leaflet map. */
+.street-select{position:absolute;z-index:470;bottom:28px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:8px 12px;background:#000;color:#fff;border:1px solid #555;max-width:calc(100% - 24px);width:max-content;font-size:13px}
+.street-select .outline,.street-bar .outline{padding:7px 10px;color:#fff;background:#000;border:1px solid #777;font-size:12px}
+.street-select .outline:hover,.street-bar .outline:hover{color:#000;background:#fff}
+.street-panel{position:absolute;inset:0;z-index:500;background:#000;color:#fff;display:flex;flex-direction:column}
+.street-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid #555;font-size:13px}
+.street-panel iframe{display:block;border:0;width:100%;flex:1;min-height:0;background:#111}
+.street-note{padding:7px 12px;font-size:11px;color:#bbb}
+@media(max-width:660px){.street-select{flex-wrap:wrap;justify-content:center;text-align:center}.street-bar{padding:8px}.atlas-modes button{padding:9px 8px}}

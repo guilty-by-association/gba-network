@@ -5,13 +5,19 @@ import world from 'world-atlas/countries-110m.json';
 import 'leaflet/dist/leaflet.css';
 import {resolvePreview,previewUrl} from '../lib/record-preview.mjs';
 import {PreviewMedia} from './record-preview';
+import {streetViewUrl} from '../lib/street-view.mjs';
 const attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 const tileKey=process.env.NEXT_PUBLIC_MAPTILER_TILE_KEY;
+const streetKey=process.env.NEXT_PUBLIC_GOOGLE_MAPS_EMBED_KEY;
 const zoomLimit=mode=>mode==='satellite'?(tileKey?22:8):19;
 const satelliteAttribution='Imagery: <a href="https://earthdata.nasa.gov">NASA GIBS</a>';
 export default function PinMap({pins=[],editor=false,active=false,draft=null,selectedId=null,onPick,onSelect,onReport,focusId,focusPoint,onGraph,reports=[],gallery=[],preview}){
  const host=useRef(null),map=useRef(null),Lref=useRef(null),layer=useRef(null),tiles=useRef(null);
- const callback=useRef({active,onPick,onSelect,onReport,onGraph});callback.current={active,onPick,onSelect,onReport,onGraph};
+ const [streetMode,setStreetMode]=useState(false),[streetPoint,setStreetPoint]=useState(null);
+ const callback=useRef({active,onPick,onSelect,onReport,onGraph,streetMode});callback.current={active,onPick,onSelect,onReport,onGraph,streetMode};
+ const streetUrl=streetViewUrl(streetKey,streetPoint);
+ const openStreet=point=>{if(!map.current)return;if(map.current.getZoom()<12){map.current.setView([point.latitude,point.longitude],15);return}map.current.closePopup();setStreetPoint(point)};
+ const openStreetRef=useRef(openStreet);openStreetRef.current=openStreet;
  const markers=useRef(new Map());const [search,setSearch]=useState('');const matches=pins.filter(p=>[p.label,p.name,p.description,p.report_title].join(' ').toLowerCase().includes(search.toLowerCase().trim()));
  const [ready,setReady]=useState(false),[mode,setMode]=useState('road'),[zoom,setZoom]=useState(2),[error,setError]=useState(false);
  useEffect(()=>{
@@ -25,6 +31,7 @@ export default function PinMap({pins=[],editor=false,active=false,draft=null,sel
    layer.current=L.layerGroup().addTo(m);
    m.on('zoomend',()=>setZoom(m.getZoom()));
    if(editor)m.on('click',e=>{if(callback.current.active)callback.current.onPick?.({latitude:e.latlng.lat,longitude:e.latlng.lng})});
+   else m.on('click',e=>{if(callback.current.streetMode)openStreetRef.current({latitude:e.latlng.lat,longitude:e.latlng.lng})});
    setReady(true);setTimeout(()=>{if(!cancelled)m.invalidateSize()},100);
   });
   return()=>{cancelled=true;map.current?.remove();map.current=null;layer.current=null;tiles.current=null;Lref.current=null}
@@ -72,9 +79,14 @@ export default function PinMap({pins=[],editor=false,active=false,draft=null,sel
  },[ready,pins,editor,draft,selectedId,active,reports,gallery,preview]);
  useEffect(()=>{if(ready&&focusPoint)map.current?.setView([focusPoint.latitude,focusPoint.longitude],Math.max(12,map.current.getZoom()))},[ready,focusPoint]);
  useEffect(()=>{if(ready&&focusId){const p=pins.find(x=>x.id===focusId);if(p){map.current?.setView([p.latitude,p.longitude],Math.max(10,map.current.getZoom()));markers.current.get(p.id)?.openPopup()}}},[ready,focusId]);
- const focus=p=>{map.current?.setView([p.latitude,p.longitude],Math.max(8,map.current.getZoom()));markers.current.get(p.id)?.openPopup();if(editor)callback.current.onSelect?.(p)};
- return <section className="atlas pin-atlas"><div className="atlas-toolbar"><span className="mono">Map</span><div className="atlas-modes">{['road','satellite'].map(m=><button type="button" key={m} className={mode===m?'selected':''} onClick={()=>setMode(m)}>{m==='road'?'Map':'Satellite'}</button>)}</div><button type="button" className="outline" onClick={()=>map.current?.setView([25,0],2)}>Reset View</button></div>
- <div className={'atlas-map '+(editor&&active?'map-picking':'')}><div ref={host} className="leaflet-host" aria-label={editor?'Map Pin Editor':'Community Incident Map'}/>{error&&<div className="tile-message">{mode==='satellite'?'Satellite imagery unavailable. Switch to Map or try again.':'Map Imagery Unavailable. Regional Outlines Remain Visible.'}</div>}</div>
+ const focus=p=>{setStreetPoint(null);map.current?.setView([p.latitude,p.longitude],Math.max(8,map.current.getZoom()));markers.current.get(p.id)?.openPopup();if(editor)callback.current.onSelect?.(p)};
+ const changeMode=m=>{setStreetMode(false);setStreetPoint(null);setMode(m)};
+ const toggleStreet=()=>{if(streetMode){setStreetMode(false);setStreetPoint(null)}else{setStreetMode(true);setStreetPoint(null);map.current?.closePopup()}};
+ const reset=()=>{setStreetPoint(null);setStreetMode(false);map.current?.setView([25,0],2)};
+ return <section className="atlas pin-atlas"><div className="atlas-toolbar"><span className="mono">Map</span><div className="atlas-modes">{['road','satellite'].map(m=><button type="button" key={m} aria-pressed={!streetMode&&mode===m} className={!streetMode&&mode===m?'selected':''} onClick={()=>changeMode(m)}>{m==='road'?'Map':'Satellite'}</button>)}{!editor&&streetKey&&<button type="button" aria-pressed={streetMode} className={streetMode?'selected':''} onClick={toggleStreet}>Street View</button>}</div><button type="button" className="outline" onClick={reset}>Reset View</button></div>
+ <div className={'atlas-map '+(editor&&active||streetMode&&!streetUrl?'map-picking':'')}><div ref={host} className="leaflet-host" aria-label={editor?'Map Pin Editor':'Community Incident Map'} inert={!!streetUrl}/>{error&&!streetUrl&&<div className="tile-message">{mode==='satellite'?'Satellite imagery unavailable. Switch to Map or try again.':'Map Imagery Unavailable. Regional Outlines Remain Visible.'}</div>}
+ {streetMode&&!streetUrl&&<div className="street-select"><span>{zoom<12?'Zoom in to choose a street.':'Click a street to open Street View.'}</span>{zoom>=12&&<button type="button" className="outline" onClick={()=>{const c=map.current?.getCenter();if(c)openStreet({latitude:c.lat,longitude:c.lng})}}>View map center</button>}</div>}
+ {streetUrl&&<div className="street-panel"><div className="street-bar"><span>Street View</span><button type="button" className="outline" onClick={()=>setStreetPoint(null)}>Choose another location ×</button></div><iframe title="Google Street View panorama" src={streetUrl} referrerPolicy="strict-origin-when-cross-origin" allowFullScreen/><div className="street-note">No imagery? Choose another nearby street.</div></div>}</div>
  {!editor&&<div className="pin-index"><label htmlFor="pin-search">Marker Index</label><input id="pin-search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search marker names, descriptions or reports"/><span className="mono">{matches.length} Results</span><div className="pin-results">{matches.map(p=><button className="map-result" key={p.id} onClick={()=>focus(p)}>{p.label&&<small>{p.label}</small>}<PreviewMedia item={resolvePreview({...p,kind:'pin'},gallery,reports)} compact/><strong>{p.name||'Map Pin'}</strong>{p.description&&<small>{p.description}</small>}{p.report_title&&<small>{p.report_title}</small>}</button>)}{!matches.length&&<p>No matching markers.</p>}</div></div>}
- <div className="atlas-caption"><span>{pins.length} {pins.length===1?'Pin':'Pins'}</span>{mode==='satellite'&&<span>{tileKey?'MapTiler satellite imagery':'NASA satellite imagery · high-resolution tiles not configured'}</span>}<span>Zoom {zoom}/{zoomLimit(mode)}</span></div></section>
+ <div className="atlas-caption"><span>{pins.length} {pins.length===1?'Pin':'Pins'}</span>{mode==='satellite'&&<span>{tileKey?'MapTiler satellite imagery':'NASA satellite imagery · high-resolution tiles not configured'}</span>}<span>{streetUrl?'Google Street View':`Zoom ${zoom}/${zoomLimit(mode)}`}</span></div></section>
 }
