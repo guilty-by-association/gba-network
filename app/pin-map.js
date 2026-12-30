@@ -3,10 +3,11 @@ import {useEffect,useRef,useState} from 'react';
 import {feature} from 'topojson-client';
 import world from 'world-atlas/countries-110m.json';
 import 'leaflet/dist/leaflet.css';
-import {coverId} from '../lib/document-blocks.mjs';
+import {resolvePreview,previewUrl} from '../lib/record-preview.mjs';
+import {PreviewMedia} from './record-preview';
 const attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 const satelliteAttribution='Imagery: <a href="https://earthdata.nasa.gov">NASA GIBS</a>';
-export default function PinMap({pins=[],editor=false,active=false,draft=null,selectedId=null,onPick,onSelect,onReport,focusId,focusPoint,onGraph,reports=[],preview}){
+export default function PinMap({pins=[],editor=false,active=false,draft=null,selectedId=null,onPick,onSelect,onReport,focusId,focusPoint,onGraph,reports=[],gallery=[],preview}){
  const host=useRef(null),map=useRef(null),Lref=useRef(null),layer=useRef(null),tiles=useRef(null);
  const callback=useRef({active,onPick,onSelect,onReport,onGraph});callback.current={active,onPick,onSelect,onReport,onGraph};
  const markers=useRef(new Map());const [search,setSearch]=useState('');const matches=pins.filter(p=>[p.label,p.name,p.description,p.report_title].join(' ').toLowerCase().includes(search.toLowerCase().trim()));
@@ -42,8 +43,10 @@ export default function PinMap({pins=[],editor=false,active=false,draft=null,sel
    const body=document.createElement('div');body.className='gba-pin-popup';
    if(p.label){const label=document.createElement('small');label.className='pin-label';label.textContent=p.label;body.append(label)}
    const title=document.createElement('strong');title.textContent=p.name||'Map Pin';body.append(title);
-   const report=reports.find(r=>r.id===p.report_id),cover=report?.attachments?.find(a=>a.id===coverId(report.body)&&a.mime.startsWith('image/'));
-   if(cover&&/^\/api\/media\/[0-9a-f-]+$/i.test(cover.url)){const image=document.createElement('img');image.src=cover.url;image.alt='';image.loading='lazy';image.className='pin-preview-photo';body.append(image)}
+   const chosen=resolvePreview({...p,kind:'pin'},gallery,reports),url=previewUrl(chosen);
+   if(url&&chosen.mime?.startsWith('image/')){const image=document.createElement('img');image.src=url;image.alt=chosen.title||'';image.loading='lazy';image.className='pin-preview-photo';body.append(image)}
+   else if(url&&chosen.mime?.startsWith('video/')){const video=document.createElement('video');video.src=url+'#t=0.1';video.preload='metadata';video.playsInline=true;video.muted=!full;video.controls=full;video.className='pin-preview-photo';body.append(video)}
+   else if(url&&full&&chosen.mime?.startsWith('audio/')){const audio=document.createElement('audio');audio.src=url;audio.controls=true;audio.preload='metadata';audio.className='pin-preview-photo';body.append(audio)}
    if(p.description){const desc=document.createElement('p');desc.textContent=p.description;desc.className='pin-annotation';body.append(desc)}
    if(full&&p.report_id){const button=document.createElement('button');button.textContent='View Report';button.className='outline';button.addEventListener('click',()=>callback.current.onReport?.(p.report_id));body.append(button)}
    if(full&&p.id&&onGraph){const button=document.createElement('button');button.textContent='View Network';button.className='outline';button.addEventListener('click',()=>callback.current.onGraph?.('pin',p.id));body.append(button)}
@@ -64,12 +67,12 @@ export default function PinMap({pins=[],editor=false,active=false,draft=null,sel
    marker.on('dragend',()=>{const l=marker.getLatLng();callback.current.onPick?.({latitude:l.lat,longitude:l.lng})});
    layer.current.addLayer(marker)
   }
- },[ready,pins,editor,draft,selectedId,active,reports,preview]);
+ },[ready,pins,editor,draft,selectedId,active,reports,gallery,preview]);
  useEffect(()=>{if(ready&&focusPoint)map.current?.setView([focusPoint.latitude,focusPoint.longitude],Math.max(12,map.current.getZoom()))},[ready,focusPoint]);
  useEffect(()=>{if(ready&&focusId){const p=pins.find(x=>x.id===focusId);if(p){map.current?.setView([p.latitude,p.longitude],Math.max(10,map.current.getZoom()));markers.current.get(p.id)?.openPopup()}}},[ready,focusId]);
  const focus=p=>{map.current?.setView([p.latitude,p.longitude],Math.max(8,map.current.getZoom()));markers.current.get(p.id)?.openPopup();if(editor)callback.current.onSelect?.(p)};
  return <section className="atlas pin-atlas"><div className="atlas-toolbar"><span className="mono">Map</span><div className="atlas-modes">{['road','satellite'].map(m=><button type="button" key={m} className={mode===m?'selected':''} onClick={()=>setMode(m)}>{m==='road'?'Map':'Satellite'}</button>)}</div><button type="button" className="outline" onClick={()=>map.current?.setView([25,0],2)}>Reset View</button></div>
  <div className={'atlas-map '+(editor&&active?'map-picking':'')}><div ref={host} className="leaflet-host" aria-label={editor?'Map Pin Editor':'Community Incident Map'}/>{error&&<div className="tile-message">Map Imagery Unavailable. Regional Outlines Remain Visible.</div>}</div>
- {!editor&&<div className="pin-index"><label htmlFor="pin-search">Marker Index</label><input id="pin-search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search marker names, descriptions or reports"/><span className="mono">{matches.length} Results</span><div className="pin-results">{matches.map(p=><button className="map-result" key={p.id} onClick={()=>focus(p)}>{p.label&&<small>{p.label}</small>}<strong>{p.name||'Map Pin'}</strong>{p.description&&<small>{p.description}</small>}{p.report_title&&<small>{p.report_title}</small>}</button>)}{!matches.length&&<p>No matching markers.</p>}</div></div>}
+ {!editor&&<div className="pin-index"><label htmlFor="pin-search">Marker Index</label><input id="pin-search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search marker names, descriptions or reports"/><span className="mono">{matches.length} Results</span><div className="pin-results">{matches.map(p=><button className="map-result" key={p.id} onClick={()=>focus(p)}>{p.label&&<small>{p.label}</small>}<PreviewMedia item={resolvePreview({...p,kind:'pin'},gallery,reports)} compact/><strong>{p.name||'Map Pin'}</strong>{p.description&&<small>{p.description}</small>}{p.report_title&&<small>{p.report_title}</small>}</button>)}{!matches.length&&<p>No matching markers.</p>}</div></div>}
  <div className="atlas-caption"><span>{pins.length} {pins.length===1?'Pin':'Pins'}</span>{mode==='satellite'&&<span>{process.env.NEXT_PUBLIC_MAPTILER_TILE_KEY?'MapTiler satellite imagery':'NASA satellite imagery, limited native resolution'}</span>}<span>Zoom {zoom}/{mode==='satellite'&&process.env.NEXT_PUBLIC_MAPTILER_TILE_KEY?22:19}{mode==='satellite'&&!process.env.NEXT_PUBLIC_MAPTILER_TILE_KEY&&zoom>8?' · enlarged imagery':''}</span></div></section>
 }
