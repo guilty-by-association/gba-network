@@ -1,5 +1,5 @@
 import {pinThumbnailAllowed,pinThumbnailTextAllowed} from '../../../lib/record-preview.mjs';
-import {validReceiptId,RECEIPT_BATCH} from '../../../lib/notification-state.mjs';
+import {validReceiptId,RECEIPT_BATCH,recentReceipts} from '../../../lib/notification-state.mjs';
 import {readJson,canRename,nextUsernameChange,validUsername,USERNAME_COOLDOWN_MS} from '../../../lib/account-security.mjs';
 import {regions} from '../../../lib/regions';
 import {NextResponse} from 'next/server';
@@ -30,7 +30,7 @@ const validId=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 async function person(req,db){
  const token=req.cookies.get(cookie())?.value;if(!token||token.length>100)return null;
  const session=await must(db.from('gba_sessions').select('user_id').eq('token_hash',hash(token)).gt('expires_at',time()).maybeSingle());if(!session)return null;
- const profile=await must(db.from('gba_profiles').select('id,username,banned,username_changed_at,password_reset_required').eq('id',session.user_id).maybeSingle());if(!profile||profile.banned)return null;
+ const profile=await must(db.from('gba_profiles').select('id,username,banned,username_changed_at,password_reset_required,created_at').eq('id',session.user_id).maybeSingle());if(!profile||profile.banned)return null;
  const admin=await must(db.from('gba_admin').select('user_id').eq('slot',1).maybeSingle());return {...profile,admin:admin?.user_id===profile.id};
 }
 async function limit(db,key,max){return await must(db.rpc('gba_rate_limit',{p_bucket:hash(key),p_max:max}))}
@@ -53,7 +53,7 @@ async function run(req,{params}){
  const path=(await params).path.join('/'),method=req.method;
  const db=adminClient();
  if(method!=='GET'){const origin=req.headers.get('origin');if(!validOrigin(origin,req.headers.get('sec-fetch-site'),req.nextUrl.origin))return response({error:'Invalid origin.'},403);if(!req.headers.get('content-type')?.includes('application/json'))return response({error:'JSON required.'},415)}
- if(path==='session'&&method==='GET'){const p=await person(req,db);return response({signedIn:!!p,username:p?.username,notificationScope:p?hash("notice:"+p.id):null,passwordResetRequired:!!p?.password_reset_required,nextUsernameChange:nextUsernameChange(p?.username_changed_at),admin:!!p?.admin,online:true,emailSignup:process.env.GBA_EMAIL_SIGNUP_ENABLED==='true'})}
+ if(path==='session'&&method==='GET'){const p=await person(req,db);return response({signedIn:!!p,username:p?.username,notificationScope:p?hash("notice:"+p.id):null,notificationStart:p?.created_at||null,passwordResetRequired:!!p?.password_reset_required,nextUsernameChange:nextUsernameChange(p?.username_changed_at),admin:!!p?.admin,online:true,emailSignup:process.env.GBA_EMAIL_SIGNUP_ENABLED==='true'})}
  if(path==='map-pins'&&method==='GET'){
  const pins=await must(db.from('gba_map_pins').select('id,latitude,longitude,label_id,gba_pin_labels(name),name,description,report_id,preview_media_id,updated_at,gba_reports(title,published)').order('updated_at',{ascending:true}).limit(5000));
  const visiblePins=pins.filter(x=>!x.report_id||x.gba_reports?.published);
@@ -178,7 +178,7 @@ async function run(req,{params}){
    for(const row of rows)(row.action==='read'?read:dismissed).push(row.event_id);
    if(rows.length<500)break;
   }
-  return response({scope,read,dismissed});
+  return response({scope,...recentReceipts({read,dismissed})});
  }
  if(path==='account/notifications'&&method==='POST'){
   const v=await readJson(req);
