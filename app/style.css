@@ -492,3 +492,25 @@ button:not(.primary):not(.boot-ready):not(.brand):hover{background-color:#000;co
 .pin-label-manager{border:1px solid #333;margin:12px 0;padding:12px}.pin-label-manager summary{cursor:pointer}.pin-label-manager .line{margin-top:12px;flex-wrap:wrap}.pin-label-manager .line input,.pin-label-manager .line select{flex:1;min-width:140px}
 .notice-actions{display:flex;justify-content:space-between;gap:8px;padding:4px 0 12px}.notice-actions button[aria-pressed=true]{text-decoration:underline;text-underline-offset:4px}
 .member-reset{display:grid;gap:6px;max-width:280px}.member-reset input{width:100%;font-family:var(--mono);font-size:12px}
+
+/* Keep Leaflet's marker cards in the archive theme, regardless of CSS import order. */
+.pin-atlas .leaflet-popup-content-wrapper,
+.pin-atlas .leaflet-popup-tip {
+  background: #000;
+  color: #fff;
+  border: 1px solid #777;
+  border-radius: 0;
+  box-shadow: 0 5px 18px #0008;
+}
+.pin-atlas .leaflet-popup-tip { border: 0; }
+.pin-atlas .leaflet-popup-content { margin: 18px 20px 16px; }
+.pin-atlas .leaflet-popup .gba-pin-popup { color: #fff; background: #000; }
+.pin-atlas .gba-pin-popup strong,
+.pin-atlas .gba-pin-popup .pin-label,
+.pin-atlas .gba-pin-popup .pin-annotation { color: #fff; }
+.pin-atlas .leaflet-container a.leaflet-popup-close-button,
+.pin-atlas .leaflet-container a.leaflet-popup-close-button:hover,
+.pin-atlas .leaflet-container a.leaflet-popup-close-button:focus { color: #fff; background: #000; }
+.pin-atlas .gba-pin-popup button { background: #000; color: #fff; border: 1px solid #777; }
+.pin-atlas .gba-pin-popup button:hover,
+.pin-atlas .gba-pin-popup button:focus-visible { color: #fff; background: #000; border-color: #fff; }
