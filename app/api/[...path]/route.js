@@ -1,3 +1,4 @@
+import {readJson,canRename,nextUsernameChange,validUsername,USERNAME_COOLDOWN_MS} from '../../../lib/account-security.mjs';
 import {regions} from '../../../lib/regions';
 import {NextResponse} from 'next/server';
 import {notifyDiscord} from '../../../lib/discord';
@@ -26,7 +27,7 @@ const validId=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 async function person(req,db){
  const token=req.cookies.get(cookie())?.value;if(!token||token.length>100)return null;
  const session=await must(db.from('gba_sessions').select('user_id').eq('token_hash',hash(token)).gt('expires_at',time()).maybeSingle());if(!session)return null;
- const profile=await must(db.from('gba_profiles').select('id,username,banned').eq('id',session.user_id).maybeSingle());if(!profile||profile.banned)return null;
+ const profile=await must(db.from('gba_profiles').select('id,username,banned,username_changed_at,password_reset_required').eq('id',session.user_id).maybeSingle());if(!profile||profile.banned)return null;
  const admin=await must(db.from('gba_admin').select('user_id').eq('slot',1).maybeSingle());return {...profile,admin:admin?.user_id===profile.id};
 }
 async function limit(db,key,max){return await must(db.rpc('gba_rate_limit',{p_bucket:hash(key),p_max:max}))}
@@ -35,10 +36,10 @@ async function run(req,{params}){
  const path=(await params).path.join('/'),method=req.method;
  const db=adminClient();
  if(method!=='GET'){const origin=req.headers.get('origin');if(!validOrigin(origin,req.headers.get('sec-fetch-site'),req.nextUrl.origin))return response({error:'Invalid origin.'},403);if(!req.headers.get('content-type')?.includes('application/json'))return response({error:'JSON required.'},415)}
- if(path==='session'&&method==='GET'){const p=await person(req,db);return response({signedIn:!!p,username:p?.username,admin:!!p?.admin,online:true,emailSignup:process.env.GBA_EMAIL_SIGNUP_ENABLED==='true'})}
+ if(path==='session'&&method==='GET'){const p=await person(req,db);return response({signedIn:!!p,username:p?.username,passwordResetRequired:!!p?.password_reset_required,nextUsernameChange:nextUsernameChange(p?.username_changed_at),admin:!!p?.admin,online:true,emailSignup:process.env.GBA_EMAIL_SIGNUP_ENABLED==='true'})}
  if(path==='map-pins'&&method==='GET'){
- const pins=await must(db.from('gba_map_pins').select('id,latitude,longitude,name,description,report_id,updated_at,gba_reports(title,published)').order('updated_at',{ascending:true}).limit(5000));
- return response({pins:pins.filter(x=>!x.report_id||x.gba_reports?.published).map(({gba_reports,...x})=>({...x,report_title:gba_reports?.title||''}))})
+ const pins=await must(db.from('gba_map_pins').select('id,latitude,longitude,label_id,gba_pin_labels(name),name,description,report_id,updated_at,gba_reports(title,published)').order('updated_at',{ascending:true}).limit(5000));
+ return response({pins:pins.filter(x=>!x.report_id||x.gba_reports?.published).map(({gba_reports,gba_pin_labels,...x})=>({...x,label:gba_pin_labels?.name||'',report_title:gba_reports?.title||''}))})
  }
  if(path==='gallery'&&method==='GET'){
  const items=await must(db.from('gba_media').select(mediaSelect).eq('ready',true).eq('published',true).order('created_at',{ascending:false}));
@@ -61,21 +62,21 @@ async function run(req,{params}){
  must(db.from('gba_networks').select('*').order('name')),
  must(db.from('gba_announcements').select('*').eq('published',true).order('updated_at',{ascending:false})),must(db.from('gba_folder_links').select('*')),must(db.from('gba_network_links').select('*'))
  ]);const folders=visibleFolders(allFolders);const folderIds=new Set(folders.map(f=>f.id));const organizations=new Set(folders.filter(f=>{while(f){if(f.kind!=='organization')return false;f=f.parent_id?folders.find(x=>x.id===f.parent_id):null}return true}).map(f=>f.id));const attachments=await must(db.from('gba_report_media').select('report_id,gba_reports!inner(published),gba_media!inner('+mediaSelect+')').eq('gba_reports.published',true).eq('gba_media.ready',true));
- const publicReports=reports.map(r=>({...r,folder_id:folderIds.has(r.folder_id)?r.folder_id:null,attachments:attachments.filter(a=>a.report_id===r.id).map(a=>({...a.gba_media,url:mediaUrl(a.gba_media.id)}))}));const reportIds=new Set(publicReports.map(r=>r.id));
+ const publicReports=reports.map(r=>({...r,source_url:validSource(r.source_url),references_extra:(Array.isArray(r.references_extra)?r.references_extra:[]).map(x=>({...x,url:validSource(x?.url)})),folder_id:folderIds.has(r.folder_id)?r.folder_id:null,attachments:attachments.filter(a=>a.report_id===r.id).map(a=>({...a.gba_media,url:mediaUrl(a.gba_media.id)}))}));const reportIds=new Set(publicReports.map(r=>r.id));
  const publicMedia=await must(db.from('gba_media').select('id').eq('ready',true).eq('published',true));const mediaIds=new Set(publicMedia.map(x=>x.id));
  const publicPins=await must(db.from('gba_map_pins').select('id,report_id'));const pinIds=new Set(publicPins.filter(x=>!x.report_id||reportIds.has(x.report_id)).map(x=>x.id));
  const visible=(kind,id)=>kind==='folder'?folderIds.has(id):kind==='report'?reportIds.has(id):kind==='media'?mediaIds.has(id):kind==='pin'?pinIds.has(id):kind==='network'?networks.some(n=>n.id===id):false;
- return response({reports:publicReports,folders,networks,announcements,folderLinks:folderLinks.filter(x=>folderIds.has(x.folder_id)&&(x.target_kind!=='pin'||organizations.has(x.folder_id))&&visible(x.target_kind,x.target_id)),networkLinks:networkLinks.filter(x=>visible(x.source_kind,x.source_id)&&visible(x.target_kind,x.target_id))})}
+ return response({reports:publicReports,folders:folders.map(x=>({...x,source_url:validSource(x.source_url)})),networks:networks.map(x=>({...x,source_url:validSource(x.source_url)})),announcements,folderLinks:folderLinks.filter(x=>folderIds.has(x.folder_id)&&(x.target_kind!=='pin'||organizations.has(x.folder_id))&&visible(x.target_kind,x.target_id)),networkLinks:networkLinks.filter(x=>visible(x.source_kind,x.source_id)&&visible(x.target_kind,x.target_id)).map(x=>({...x,source_url:validSource(x.source_url)}))})}
  if(path==='redactions'&&method==='POST'){
   const ip=req.headers.get('x-vercel-forwarded-for')||req.headers.get('x-forwarded-for')?.split(',')[0]||'unknown';
   if(!await limit(db,'redact:'+ip,8))return response({error:'Too many requests.'},429);
-  const v=await req.json(),detail=clean(v.detail,1500),id=clean(v.report_id,36);
+  const v=await readJson(req),detail=clean(v.detail,1500),id=clean(v.report_id,36);
   if(!validId(id)||!['Privacy','Safety','Minor','Correction','Other'].includes(v.reason)||!detail||prohibited(detail))return response({error:'Provide a report ID, reason and explanation without private identifiers.'},400);
   const report=await must(db.from('gba_reports').select('id').eq('id',id).eq('published',true).maybeSingle());if(!report)return response({error:'Report not found.'},404);
   const saved=await must(db.from('gba_redactions').insert({report_id:id,reason:v.reason,detail}).select('id').single());await notifyDiscord('redaction',saved.id);return response({ok:true},201)
  }
  if(path==='auth/register'&&method==='POST'||path==='auth/login'&&method==='POST'){
-  const v=await req.json(),name=usernameOf(v.username),password=typeof v.password==='string'?v.password:'';
+  const v=await readJson(req),name=usernameOf(v.username),password=typeof v.password==='string'?v.password:'';
   if(!/^[a-z0-9_]{3,30}$/.test(name)||password.length<12||password.length>128)return response({error:'Use 3–30 username characters and a password of 12–128 characters.'},400);
   const ip=req.headers.get('x-vercel-forwarded-for')||req.headers.get('x-forwarded-for')?.split(',')[0]||'unknown';
   if(!await limit(db,'ip:'+ip,30)||!await limit(db,'name:'+name,8))return response({error:'Too many attempts. Try again later.'},429);
@@ -95,7 +96,7 @@ async function run(req,{params}){
     try{await must(db.from('gba_profiles').insert({id:data.user.id,username:name}))}catch(e){await db.auth.admin.deleteUser(data.user.id);throw e}
     return response({ok:true,verificationRequired:true},201)
    }
-   const {data,error}=await db.auth.admin.createUser({email:alias(name),password,email_confirm:true});
+   const {data,error}=await db.auth.admin.createUser({email:alias(crypto.randomUUID()),password,email_confirm:true});
    if(error||!data.user)return response({error:'Unable to register this username.'},400);
    uid=data.user.id;
    try{await must(db.from('gba_profiles').insert({id:uid,username:name}))}catch(e){await db.auth.admin.deleteUser(uid);throw e}
@@ -114,7 +115,7 @@ async function run(req,{params}){
   const out=response({ok:true});out.cookies.set(cookie(),token,{httpOnly:true,secure:production(),sameSite:'strict',path:'/',expires});return out;
  }
  if(path==='auth/resend'&&method==='POST'){
-   const v=await req.json(),name=usernameOf(v.username),email=clean(v.email,254).toLowerCase();
+   const v=await readJson(req),name=usernameOf(v.username),email=clean(v.email,254).toLowerCase();
    if(process.env.GBA_EMAIL_SIGNUP_ENABLED!=='true')return response({error:'Email signup is not configured.'},503);
    const ip=req.headers.get('x-vercel-forwarded-for')||'unknown';
    if(!await limit(db,'resend:'+ip,5)||!await limit(db,'resend-name:'+name,3))return response({error:'Try again later.'},429);
@@ -123,27 +124,78 @@ async function run(req,{params}){
    return response({ok:true})
  }
  if(path==='auth/logout'&&method==='POST'){const token=req.cookies.get(cookie())?.value;if(token)await must(db.from('gba_sessions').delete().eq('token_hash',hash(token)));const out=response({ok:true});out.cookies.set(cookie(),'',{httpOnly:true,secure:production(),sameSite:'strict',path:'/',maxAge:0});return out}
+ if(path==='auth/reset-request'&&method==='POST'){
+  const v=await readJson(req),name=usernameOf(v.username),ip=req.headers.get('x-vercel-forwarded-for')||'unknown';
+  if(!validUsername(name))return response({error:'Enter your username.'},400);
+  if(!await limit(db,'reset-ip:'+ip,5)||!await limit(db,'reset-name:'+name,2))return response({error:'Try again later.'},429);
+  const profile=await must(db.from('gba_profiles').select('id,banned').eq('username',name).maybeSingle());
+  if(profile&&!profile.banned)await must(db.from('gba_profiles').update({password_reset_requested_at:time()}).eq('id',profile.id));
+  return response({ok:true});
+ }
  const p=await person(req,db);if(!p)return response({error:'Sign in required.'},401);
+ if(path==='account/complete-reset'&&method==='POST'){
+  if(!p.password_reset_required)return response({error:'No reset pending.'},400);
+  if(!await limit(db,'complete-reset:'+p.id,5))return response({error:'Try again later.'},429);
+  const v=await readJson(req),current=typeof v.current==='string'?v.current:'',password=typeof v.password==='string'?v.password:'';
+  if(current.length<12||current.length>128||password.length<12||password.length>128||password===current)return response({error:'Enter your temporary password and a different new password (12–128 characters).'},400);
+  const {data:identity}=await db.auth.admin.getUserById(p.id);
+  if(!identity.user?.email)return response({error:'Account unavailable.'},403);
+  const {data:auth,error:authError}=await adminClient().auth.signInWithPassword({email:identity.user.email,password:current});
+  if(authError||auth.user?.id!==p.id)return response({error:'Incorrect temporary password.'},401);
+  const {error}=await db.auth.admin.updateUserById(p.id,{password});if(error)return response({error:'Password could not be changed.'},400);
+  await must(db.from('gba_sessions').delete().eq('user_id',p.id));
+  await must(db.from('gba_profiles').update({password_reset_required:false,password_reset_requested_at:null}).eq('id',p.id));
+  const out=response({ok:true});out.cookies.set(cookie(),'',{httpOnly:true,secure:production(),sameSite:'strict',path:'/',maxAge:0});return out;
+ }
+ if(p.password_reset_required)return response({error:'Set your new password first.'},403);
+ if(path==='account/username'&&method==='POST'){
+  const v=await readJson(req),name=usernameOf(v.username),password=typeof v.password==='string'?v.password:'';
+  if(!validUsername(name)||name===p.username||password.length<12||password.length>128)return response({error:'Enter a new username and your current password.'},400);
+  if(!await limit(db,'rename:'+p.id,5))return response({error:'Too many attempts. Try again later.'},429);
+  if(!canRename(p.username_changed_at))return response({error:'Username change available '+nextUsernameChange(p.username_changed_at).slice(0,10)+'.'},429);
+  const {data:identity,error:lookupError}=await db.auth.admin.getUserById(p.id);
+  if(lookupError||!identity.user?.email)return response({error:'Account unavailable.'},403);
+  const {data:auth,error}=await adminClient().auth.signInWithPassword({email:identity.user.email,password});
+  if(error||auth.user?.id!==p.id)return response({error:'Incorrect password.'},401);
+  const cutoff=new Date(Date.now()-USERNAME_COOLDOWN_MS).toISOString();
+  const {data:updated,error:writeError}=await db.from('gba_profiles').update({username:name,username_changed_at:time()}).eq('id',p.id).eq('banned',false).or('username_changed_at.is.null,username_changed_at.lte.'+cutoff).select('id').maybeSingle();
+  if(writeError?.code==='23505')return response({error:'Username unavailable.'},409);
+  if(writeError)throw Error('Username update failed.');
+  if(!updated)return response({error:'Username change unavailable.'},409);
+  return response({ok:true});
+ }
  if(path==='submissions'&&method==='POST'){
   if(!await limit(db,'submission:'+p.id,10))return response({error:'Submission limit reached.'},429);
-  const v=await req.json(),subject=clean(v.subject,180),source=validSource(v.source),context=clean(v.context,2000);
-  if(!subject||!source||!context||v.attest!==true||prohibited(subject+' '+context))return response({error:'Enter an organizational subject, public HTTPS source and non-sensitive context.'},400);
+  const v=await readJson(req),subject=clean(v.subject,180),source=validSource(v.source),context=clean(v.context,2000);
+  if(!subject||(!source&&!p.admin)||(v.source&&!source)||!context||v.attest!==true||prohibited(subject+' '+context))return response({error:'Enter an organizational subject, public HTTPS source and non-sensitive context.'},400);
   const saved=await must(db.from('gba_submissions').insert({user_id:p.id,subject,source_url:source,context}).select('id').single());await notifyDiscord('submission',saved.id);return response({ok:true},201);
  }
  if(path.startsWith('admin/')){
   if(!p.admin)return forbidden();
+  if(method!=='GET'&&!await limit(db,'admin-write:'+p.id,150))return response({error:'Too many changes. Try again later.'},429);
   if(path==='admin/map-pins'&&method==='GET'){
-   return response({pins:await must(db.from('gba_map_pins').select('id,latitude,longitude,name,description,report_id').order('updated_at',{ascending:true}).limit(5000))})
+   const [pins,labels]=await Promise.all([must(db.from('gba_map_pins').select('id,latitude,longitude,label_id,gba_pin_labels(name),name,description,report_id').order('updated_at',{ascending:true}).limit(5000)),must(db.from('gba_pin_labels').select('id,name').order('name'))]);return response({pins:pins.map(({gba_pin_labels,...x})=>({...x,label:gba_pin_labels?.name||''})),labels})
+  }
+  if(path==='admin/pin-labels'&&method==='POST'){
+   const v=await readJson(req),name=clean(v.name,100);
+   if(!name||prohibited(name)||v.id&&!validId(v.id))return response({error:'Enter a valid label name.'},400);
+   const result=await (v.id?db.from('gba_pin_labels').update({name}).eq('id',v.id).select('id').single():db.from('gba_pin_labels').insert({name}).select('id').single());
+   if(result.error?.code==='23505')return response({error:'Label already exists.'},409);
+   if(result.error)throw Error('Label save failed.');
+   return response({ok:true,id:result.data.id});
   }
   if(path==='admin/map-pins'&&['POST','DELETE'].includes(method)){
-   const v=await req.json();
+   const v=await readJson(req);
    if(v.id&&!validId(v.id))return response({error:'Invalid marker.'},400);
    if(method==='DELETE'){if(!validId(v.id))return response({error:'Select a marker first.'},400);await must(db.from('gba_map_pins').delete().eq('id',v.id));return response({ok:true})}
    if(typeof v.latitude!=='number'||typeof v.longitude!=='number'||!Number.isFinite(v.latitude)||!Number.isFinite(v.longitude)||Math.abs(v.latitude)>85||Math.abs(v.longitude)>180)return response({error:'Choose a valid map point.'},400);
-   const name=clean(v.name,180),description=clean(v.description,1000);
-   if(!name||v.attest!==true||prohibited(name+' '+description))return response({error:'Enter a public incident label and confirm editorial standards.'},400);
+   const name=clean(v.name,180),description=clean(v.description,3000),label_id=v.label_id||null;
+   if(label_id&&(!validId(label_id)||!await must(db.from('gba_pin_labels').select('id').eq('id',label_id).maybeSingle())))return response({error:'Label not found.'},400);
+   if(!name)return response({error:'Enter a marker name.'},400);
+   if(v.attest!==true)return response({error:'Confirm editorial standards.'},400);
+   if(prohibited(name)||/\b\d{3}-\d{2}-\d{4}\b/.test(description))return response({error:'Remove private identifiers from the marker text.'},400);
    if(v.report_id&&(!validId(v.report_id)||!await must(db.from('gba_reports').select('id').eq('id',v.report_id).maybeSingle())))return response({error:'Report not found.'},400);
-   const pin={name,description,report_id:v.report_id||null,latitude:Number(v.latitude.toFixed(6)),longitude:Number(v.longitude.toFixed(6)),updated_at:time()};
+   const pin={label_id,name,description,report_id:v.report_id||null,latitude:Number(v.latitude.toFixed(6)),longitude:Number(v.longitude.toFixed(6)),updated_at:time()};
    if(v.id)await must(db.from('gba_map_pins').update(pin).eq('id',v.id).select('id').single());else await must(db.from('gba_map_pins').insert(pin));
    return response({ok:true})
   }
@@ -152,7 +204,7 @@ async function run(req,{params}){
    return response({items:items.map(x=>({...x,url:mediaUrl(x.id)}))})
   }
   if(path==='admin/media'&&method==='POST'){
-   const v=await req.json(),title=clean(v.title,180),caption=clean(v.caption,1000),scope=['report','gallery','library'].includes(v.scope)?v.scope:'library';
+   const v=await readJson(req),title=clean(v.title,180),caption=clean(v.caption,1000),scope=['report','gallery','library'].includes(v.scope)?v.scope:'library';
    if(!title||!mediaTypes.includes(v.mime)||v.attest!==true||prohibited(title+' '+caption)||!Number.isInteger(v.size)||v.size<1||v.size>52428800)return response({error:'Choose an approved photo or video up to 50 MB and confirm editorial standards.'},400);
    const id=crypto.randomUUID(),object_path=id;
    const upload=await must(db.storage.from(bucket).createSignedUploadUrl(object_path));
@@ -160,18 +212,18 @@ async function run(req,{params}){
    return response({id,uploadUrl:upload.signedUrl})
   }
   if(path==='admin/media/finalize'&&method==='POST'){
-   const v=await req.json();if(!validId(v.id))return response({error:'Invalid media.'},400);
+   const v=await readJson(req);if(!validId(v.id))return response({error:'Invalid media.'},400);
    const item=await must(db.from('gba_media').select('*').eq('id',v.id).maybeSingle());if(!item)return response({error:'Not found.'},404);
    const info=await must(db.storage.from(bucket).info(item.object_path));
    if(info.contentType!==item.mime||!info.size||info.size>52428800)return response({error:'Uploaded file does not match the approved type or size.'},400);
    await must(db.from('gba_media').update({ready:true}).eq('id',v.id));return response({ok:true})
   }
   if(path==='admin/media/publish'&&method==='POST'){
-   const v=await req.json();if(!validId(v.id)||typeof v.published!=='boolean')return response({error:'Invalid media.'},400);
+   const v=await readJson(req);if(!validId(v.id)||typeof v.published!=='boolean')return response({error:'Invalid media.'},400);
    await must(db.from('gba_media').update({published:v.published,published_at:v.published?time():null}).eq('id',v.id).eq('ready',true).neq('scope','report').select('id').single());return response({ok:true})
   }
   if(path==='admin/media'&&method==='DELETE'){
-   const v=await req.json();if(!validId(v.id))return response({error:'Invalid media.'},400);
+   const v=await readJson(req);if(!validId(v.id))return response({error:'Invalid media.'},400);
    const item=await must(db.from('gba_media').select('object_path').eq('id',v.id).maybeSingle());if(!item)return response({error:'Not found.'},404);
    await must(db.storage.from(bucket).remove([item.object_path]));await must(db.from('gba_media').delete().eq('id',v.id));return response({ok:true})
   }
@@ -181,11 +233,11 @@ async function run(req,{params}){
   }
   if(path==='admin/submissions'&&method==='GET'){return response({submissions:await must(db.from('gba_submissions').select('id,subject,source_url,context,created_at,status').order('created_at',{ascending:false}).limit(200))})}
   if(path==='admin/reports'&&method==='POST'){
-   const v=await req.json(),title=clean(v.title,180),summary=clean(v.summary,500),body=clean(v.body,100000),source_url=validSource(v.source_url),status=v.status;
+   const v=await readJson(req),title=clean(v.title,180),summary=clean(v.summary,500),body=clean(v.body,100000),source_url=validSource(v.source_url),status=v.status;
    if(!title||!body||(v.source_url&&!source_url)||!['Verified','Under review','Unverified'].includes(status)||v.attest!==true||prohibited(title+' '+summary+' '+body))return response({error:'A report title, body, evidence status and editorial confirmation are required. Any provided URL must be HTTPS. Remove private identifiers.'},400);
    const tags=Array.isArray(v.tags)?[...new Set(v.tags.map(t=>clean(t,40)).filter(Boolean))].slice(0,12):[];
    const region=typeof v.region==='string'&&Object.hasOwn(regions,v.region)?v.region:'';
-   const references_extra=Array.isArray(v.references_extra)?v.references_extra.slice(0,12).map(x=>({label:clean(x?.label,120),url:validSource(x?.url),kind:['Photo','Video','Document','Source'].includes(x?.kind)?x.kind:'Source'})).filter(x=>x.label&&x.url):[];
+   const references_extra=Array.isArray(v.references_extra)?v.references_extra.slice(0,12).map(x=>({label:clean(x?.label,120),url:validSource(x?.url),kind:['Photo','Video','Document','Source'].includes(x?.kind)?x.kind:'Source'})).filter(x=>x.label):[];
    if(prohibited(tags.join(' ')+' '+references_extra.map(x=>x.label).join(' ')))return response({error:'Remove private identifiers from tags.'},400);
    for(const [key,table] of [['folder_id','gba_folders'],['network_id','gba_networks']]){
      if(v[key]&&(!validId(v[key])||!await must(db.from(table).select('id').eq('id',v[key]).maybeSingle())))return response({error:'Unknown folder or network.'},400);
@@ -199,17 +251,17 @@ async function run(req,{params}){
    if(Array.isArray(v.media_ids)){await must(db.from('gba_report_media').delete().eq('report_id',saved.id));if(mediaIds.length)await must(db.from('gba_report_media').insert(mediaIds.map(media_id=>({report_id:saved.id,media_id}))))}
    return response({ok:true});
   }
-  if(path==='admin/reports'&&method==='DELETE'){const v=await req.json();if(!validId(v.id))return response({error:'Invalid ID.'},400);await must(db.from('gba_reports').delete().eq('id',v.id));return response({ok:true})}
+  if(path==='admin/reports'&&method==='DELETE'){const v=await readJson(req);if(!validId(v.id))return response({error:'Invalid ID.'},400);await must(db.from('gba_reports').delete().eq('id',v.id));return response({ok:true})}
   if(path==='admin/workspace'&&method==='GET'){
    const [folders,networks,announcements,members,redactions,folderLinks,networkLinks,pins]=await Promise.all([
     must(db.from('gba_folders').select('*').order('name')),must(db.from('gba_networks').select('*').order('name')),
     must(db.from('gba_announcements').select('*').order('updated_at',{ascending:false})),
-    must(db.from('gba_profiles').select('id,username,created_at,banned').order('created_at',{ascending:false}).limit(500)),
+    must(db.from('gba_profiles').select('id,username,created_at,banned,password_reset_requested_at,password_reset_required').order('created_at',{ascending:false}).limit(500)),
     must(db.from('gba_redactions').select('*').order('created_at',{ascending:false}).limit(200)),must(db.from('gba_folder_links').select('*')),must(db.from('gba_network_links').select('*')),must(db.from('gba_map_pins').select('id,name,report_id'))
    ]);return response({folders,networks,announcements,members:members.map(m=>({...m,admin:m.id===p.id})),redactions,folderLinks,networkLinks,pins})
   }
   if(['admin/folders','admin/networks','admin/announcements'].includes(path)&&['POST','DELETE'].includes(method)){
-    const kind=path.split('/')[1],table='gba_'+kind,v=await req.json();
+    const kind=path.split('/')[1],table='gba_'+kind,v=await readJson(req);
     if(v.id&&!validId(v.id))return response({error:'Invalid ID.'},400);
     if(method==='DELETE'){if(!v.id)return response({error:'ID required.'},400);await must(db.from(table).delete().eq('id',v.id));return response({ok:true})}
     let data;
@@ -234,7 +286,7 @@ async function run(req,{params}){
     return response({ok:true,id:saved.id})
   }
   if(path==='admin/folder-links'&&['POST','DELETE'].includes(method)){
-   const v=await req.json();if(method==='DELETE'){if(!validId(v.id))return response({error:'Invalid link.'},400);await must(db.from('gba_folder_links').delete().eq('id',v.id));return response({ok:true})}
+   const v=await readJson(req);if(method==='DELETE'){if(!validId(v.id))return response({error:'Invalid link.'},400);await must(db.from('gba_folder_links').delete().eq('id',v.id));return response({ok:true})}
    if(!validId(v.folder_id)||!['report','media','pin'].includes(v.target_kind)||!await exists(db,v.target_kind,v.target_id))return response({error:'Select existing records.'},400);
    let f=await must(db.from('gba_folders').select('id,kind,parent_id').eq('id',v.folder_id).maybeSingle());if(!f)return response({error:'Folder not found.'},404);
    if(v.target_kind==='pin'){while(f){if(f.kind!=='organization')return response({error:'Map pins can be linked only to organization-level incident collections.'},400);f=f.parent_id?await must(db.from('gba_folders').select('id,kind,parent_id').eq('id',f.parent_id).maybeSingle()):null}}
@@ -242,22 +294,36 @@ async function run(req,{params}){
    await must(db.from('gba_folder_links').upsert({folder_id:v.folder_id,target_kind:v.target_kind,target_id:v.target_id,label},{onConflict:'folder_id,target_kind,target_id'}));return response({ok:true})
   }
   if(path==='admin/network-links'&&['POST','DELETE'].includes(method)){
-   const v=await req.json();if(method==='DELETE'){if(!validId(v.id))return response({error:'Invalid link.'},400);await must(db.from('gba_network_links').delete().eq('id',v.id));return response({ok:true})}
-   if(!validId(v.network_id)||!await must(db.from('gba_networks').select('id').eq('id',v.network_id).maybeSingle()))return response({error:'Network not found.'},400);
-   const sourceOk=v.source_kind==='network'?v.source_id===v.network_id:['folder','report','media'].includes(v.source_kind)&&await exists(db,v.source_kind,v.source_id);
+   const v=await readJson(req);if(method==='DELETE'){if(!validId(v.id))return response({error:'Invalid link.'},400);await must(db.from('gba_network_links').delete().eq('id',v.id));return response({ok:true})}
+   if(v.network_id!==null&&(!validId(v.network_id)||!await must(db.from('gba_networks').select('id').eq('id',v.network_id).maybeSingle())))return response({error:'Network not found.'},400);
+   const sourceOk=v.source_kind==='network'?v.network_id!==null&&v.source_id===v.network_id:['folder','report','media'].includes(v.source_kind)&&await exists(db,v.source_kind,v.source_id);
    const relationship=clean(v.relationship,180)||'Connected',source_url=v.source_url?validSource(v.source_url):'';
    if(!sourceOk||!['folder','report','media'].includes(v.target_kind)||!await exists(db,v.target_kind,v.target_id)||(v.source_url&&!source_url)||prohibited(relationship)||(v.source_kind===v.target_kind&&v.source_id===v.target_id))return response({error:'Select distinct records and a valid optional source.'},400);
    await must(db.from('gba_network_links').upsert({network_id:v.network_id,source_kind:v.source_kind,source_id:v.source_id,target_kind:v.target_kind,target_id:v.target_id,relationship,source_url},{onConflict:'network_id,source_kind,source_id,target_kind,target_id'}));return response({ok:true})
   }
   if(path==='admin/place-search'&&method==='POST'){
-   const v=await req.json(),q=clean(v.query,180),key=process.env.MAPTILER_SERVER_KEY;
+   const v=await readJson(req),q=clean(v.query,180),key=process.env.MAPTILER_SERVER_KEY;
    if(!key)return response({error:'MapTiler API key missing. Add MAPTILER_SERVER_KEY in Vercel, then redeploy.'},503);
    if(!q||q.length<3)return response({error:'Enter a public incident address or coordinates.'},400);
    if(!await limit(db,'place:'+p.id,20))return response({error:'Search limit reached.'},429);
    try{return response(await lookupIncident(q,key))}catch(e){return response({error:e.status?e.message:'Address search unavailable.'},e.status||502)}
   }
+  if(path==='admin/members/reset-password'&&method==='POST'){
+   const v=await readJson(req);
+   if(!validId(v.id)||v.id===p.id||v.verified!==true)return response({error:'Verify the member’s identity before resetting their password.'},400);
+   const member=await must(db.from('gba_profiles').select('id,banned').eq('id',v.id).maybeSingle());
+   if(!member||member.banned)return response({error:'Member unavailable.'},404);
+   const temporaryPassword=makeToken();
+   await must(db.from('gba_profiles').update({password_reset_required:true}).eq('id',member.id));
+   await must(db.from('gba_sessions').delete().eq('user_id',member.id));
+   const {error}=await db.auth.admin.updateUserById(member.id,{password:temporaryPassword});
+   if(error){throw Error('Password reset failed. Retry after verifying identity.')}
+   await must(db.from('gba_sessions').delete().eq('user_id',member.id));
+   await must(db.from('gba_profiles').update({password_reset_requested_at:null}).eq('id',member.id));
+   return response({ok:true,temporaryPassword});
+  }
   if(path==='admin/members'&&['POST','DELETE'].includes(method)){
-   const v=await req.json();if(!validId(v.id)||v.id===p.id)return response({error:'The sole administrator cannot be removed or banned.'},400);
+   const v=await readJson(req);if(!validId(v.id)||v.id===p.id)return response({error:'The sole administrator cannot be removed or banned.'},400);
    const member=await must(db.from('gba_profiles').select('id,banned').eq('id',v.id).maybeSingle());if(!member)return response({error:'Member not found.'},404);
    if(method==='DELETE'){
     await must(db.from('gba_sessions').delete().eq('user_id',member.id));
@@ -268,10 +334,10 @@ async function run(req,{params}){
     if(v.banned)await must(db.from('gba_sessions').delete().eq('user_id',member.id));
    }return response({ok:true})
   }
-  if(path==='admin/redactions'&&method==='POST'){const v=await req.json();if(!validId(v.id)||!['reviewed','resolved','pending'].includes(v.status))return response({error:'Invalid state.'},400);await must(db.from('gba_redactions').update({status:v.status}).eq('id',v.id));return response({ok:true})}
-  if(path==='admin/submissions'&&method==='POST'){const v=await req.json();if(!['reviewed','rejected'].includes(v.status))return response({error:'Invalid state.'},400);await must(db.from('gba_submissions').update({status:v.status}).eq('id',v.id));return response({ok:true})}
+  if(path==='admin/redactions'&&method==='POST'){const v=await readJson(req);if(!validId(v.id)||!['reviewed','resolved','pending'].includes(v.status))return response({error:'Invalid state.'},400);await must(db.from('gba_redactions').update({status:v.status}).eq('id',v.id));return response({ok:true})}
+  if(path==='admin/submissions'&&method==='POST'){const v=await readJson(req);if(!validId(v.id)||!['reviewed','rejected'].includes(v.status))return response({error:'Invalid state.'},400);await must(db.from('gba_submissions').update({status:v.status}).eq('id',v.id));return response({ok:true})}
  }
  return response({error:'Not found.'},404);
- }catch(e){console.error('GBA request failed:',e instanceof Error?e.message:'Unknown failure');return response({error:'Request failed.'},500)}
+ }catch(e){if(e?.status===400||e?.status===413)return response({error:e.message},e.status);console.error('GBA request failed:',e instanceof Error?e.message:'Unknown failure');return response({error:'Request failed.'},500)}
 }
 export const GET=run;export const POST=run;export const DELETE=run;

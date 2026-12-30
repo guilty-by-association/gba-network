@@ -483,3 +483,12 @@ button:not(.primary):not(.boot-ready):not(.brand):hover{background-color:#000;co
 .archive-admin>.line h2{margin-right:auto}
 @media(max-width:660px){.reader-bar{margin:0 -8px;padding:0 16px}.reader-bar-inner{gap:8px;min-height:46px}.reader-bar-inner .reader-close{padding-left:8px}.graph-count{flex-basis:100%}.connection-focus .outline{align-self:start}}
 @media(prefers-reduced-motion:reduce){.network-edge-visible{animation:none}.network-node rect{transition:none}}
+.gba-pin-tooltip .gba-pin-popup{max-width:300px;white-space:normal;min-width:140px}
+.gba-pin-popup .pin-label{display:block;text-transform:uppercase;font-size:10px;letter-spacing:.1em;color:#bbb;margin-bottom:5px}
+.gba-pin-popup .pin-annotation{white-space:pre-wrap;overflow-wrap:anywhere;max-height:160px;overflow:auto;margin:8px 0}
+.gba-pin-tooltip .pin-annotation{overflow:hidden;display:-webkit-box;-webkit-line-clamp:7;-webkit-box-orient:vertical}
+.pin-preview-photo{width:100%;max-height:140px;object-fit:cover;display:block;margin:8px 0}
+.gba-pin-popup button+button{margin-top:6px}
+.pin-label-manager{border:1px solid #333;margin:12px 0;padding:12px}.pin-label-manager summary{cursor:pointer}.pin-label-manager .line{margin-top:12px;flex-wrap:wrap}.pin-label-manager .line input,.pin-label-manager .line select{flex:1;min-width:140px}
+.notice-actions{display:flex;justify-content:space-between;gap:8px;padding:4px 0 12px}.notice-actions button[aria-pressed=true]{text-decoration:underline;text-underline-offset:4px}
+.member-reset{display:grid;gap:6px;max-width:280px}.member-reset input{width:100%;font-family:var(--mono);font-size:12px}
