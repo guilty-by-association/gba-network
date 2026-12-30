@@ -6,6 +6,8 @@ import 'leaflet/dist/leaflet.css';
 import {resolvePreview,previewUrl} from '../lib/record-preview.mjs';
 import {PreviewMedia} from './record-preview';
 const attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+const tileKey=process.env.NEXT_PUBLIC_MAPTILER_TILE_KEY;
+const zoomLimit=mode=>mode==='satellite'?(tileKey?22:8):19;
 const satelliteAttribution='Imagery: <a href="https://earthdata.nasa.gov">NASA GIBS</a>';
 export default function PinMap({pins=[],editor=false,active=false,draft=null,selectedId=null,onPick,onSelect,onReport,focusId,focusPoint,onGraph,reports=[],gallery=[],preview}){
  const host=useRef(null),map=useRef(null),Lref=useRef(null),layer=useRef(null),tiles=useRef(null);
@@ -30,9 +32,9 @@ export default function PinMap({pins=[],editor=false,active=false,draft=null,sel
  useEffect(()=>{
   if(!ready||!map.current||!Lref.current)return;
   if(tiles.current)map.current.removeLayer(tiles.current);setError(false);
-  const satellite=mode==='satellite';const tileKey=process.env.NEXT_PUBLIC_MAPTILER_TILE_KEY;const ceiling=satellite&&tileKey?22:19;map.current.setMaxZoom(ceiling);if(map.current.getZoom()>ceiling)map.current.setZoom(ceiling);
+  const satellite=mode==='satellite';const ceiling=zoomLimit(mode);map.current.setMaxZoom(ceiling);if(map.current.getZoom()>ceiling)map.current.setZoom(ceiling);
   const l=Lref.current.tileLayer(satellite&&tileKey?'https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}.jpg?key='+encodeURIComponent(tileKey):satellite?'https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_NextGeneration/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg':'https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
-  attribution:satellite&&tileKey?'&copy; <a href="https://www.maptiler.com/copyright/">MapTiler</a> &copy; OpenStreetMap contributors':satellite?satelliteAttribution:attribution,maxZoom:ceiling,maxNativeZoom:satellite?(tileKey?22:8):19,detectRetina:!!(satellite&&tileKey),minZoom:2,noWrap:true,className:'gba-map-color'});
+  attribution:satellite&&tileKey?'&copy; <a href="https://www.maptiler.com/copyright/">MapTiler</a> &copy; OpenStreetMap contributors':satellite?satelliteAttribution:attribution,maxZoom:ceiling,maxNativeZoom:satellite?(tileKey?22:8):19,detectRetina:!!(satellite&&tileKey),crossOrigin:satellite&&tileKey?'anonymous':false,minZoom:2,noWrap:true,className:'gba-map-color'});
   l.on('tileerror',()=>setError(true));l.on('tileload',()=>setError(false));l.addTo(map.current);tiles.current=l
  },[ready,mode]);
  useEffect(()=>{
@@ -72,7 +74,7 @@ export default function PinMap({pins=[],editor=false,active=false,draft=null,sel
  useEffect(()=>{if(ready&&focusId){const p=pins.find(x=>x.id===focusId);if(p){map.current?.setView([p.latitude,p.longitude],Math.max(10,map.current.getZoom()));markers.current.get(p.id)?.openPopup()}}},[ready,focusId]);
  const focus=p=>{map.current?.setView([p.latitude,p.longitude],Math.max(8,map.current.getZoom()));markers.current.get(p.id)?.openPopup();if(editor)callback.current.onSelect?.(p)};
  return <section className="atlas pin-atlas"><div className="atlas-toolbar"><span className="mono">Map</span><div className="atlas-modes">{['road','satellite'].map(m=><button type="button" key={m} className={mode===m?'selected':''} onClick={()=>setMode(m)}>{m==='road'?'Map':'Satellite'}</button>)}</div><button type="button" className="outline" onClick={()=>map.current?.setView([25,0],2)}>Reset View</button></div>
- <div className={'atlas-map '+(editor&&active?'map-picking':'')}><div ref={host} className="leaflet-host" aria-label={editor?'Map Pin Editor':'Community Incident Map'}/>{error&&<div className="tile-message">Map Imagery Unavailable. Regional Outlines Remain Visible.</div>}</div>
+ <div className={'atlas-map '+(editor&&active?'map-picking':'')}><div ref={host} className="leaflet-host" aria-label={editor?'Map Pin Editor':'Community Incident Map'}/>{error&&<div className="tile-message">{mode==='satellite'?'Satellite imagery unavailable. Switch to Map or try again.':'Map Imagery Unavailable. Regional Outlines Remain Visible.'}</div>}</div>
  {!editor&&<div className="pin-index"><label htmlFor="pin-search">Marker Index</label><input id="pin-search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search marker names, descriptions or reports"/><span className="mono">{matches.length} Results</span><div className="pin-results">{matches.map(p=><button className="map-result" key={p.id} onClick={()=>focus(p)}>{p.label&&<small>{p.label}</small>}<PreviewMedia item={resolvePreview({...p,kind:'pin'},gallery,reports)} compact/><strong>{p.name||'Map Pin'}</strong>{p.description&&<small>{p.description}</small>}{p.report_title&&<small>{p.report_title}</small>}</button>)}{!matches.length&&<p>No matching markers.</p>}</div></div>}
- <div className="atlas-caption"><span>{pins.length} {pins.length===1?'Pin':'Pins'}</span>{mode==='satellite'&&<span>{process.env.NEXT_PUBLIC_MAPTILER_TILE_KEY?'MapTiler satellite imagery':'NASA satellite imagery, limited native resolution'}</span>}<span>Zoom {zoom}/{mode==='satellite'&&process.env.NEXT_PUBLIC_MAPTILER_TILE_KEY?22:19}{mode==='satellite'&&!process.env.NEXT_PUBLIC_MAPTILER_TILE_KEY&&zoom>8?' · enlarged imagery':''}</span></div></section>
+ <div className="atlas-caption"><span>{pins.length} {pins.length===1?'Pin':'Pins'}</span>{mode==='satellite'&&<span>{tileKey?'MapTiler satellite imagery':'NASA satellite imagery · high-resolution tiles not configured'}</span>}<span>Zoom {zoom}/{zoomLimit(mode)}</span></div></section>
 }

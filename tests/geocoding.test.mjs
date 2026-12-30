@@ -25,3 +25,6 @@ test('direct address search succeeds with admin-facing match',async()=>{
  const data=await lookupIncident('Public incident address','test-key',async()=>({ok:true,json:async()=>({features:[feature('address','Public incident address',[-80,40])]})}));
  assert.equal(data.results[0].latitude,40);assert.equal(data.intersectionFallback,false);
 });
+test('restricted MapTiler key uses the actual GBA site origin for backend geocoding',async()=>{
+ await lookupIncident('Example city','test-key',async(url,options)=>{assert.equal(options.headers.Origin,'https://gba-network.vercel.app');assert.equal(options.headers.Referer,'https://gba-network.vercel.app/');return {ok:true,json:async()=>({features:[]})}});
+});

@@ -1,3 +1,4 @@
+import {validReceiptId,RECEIPT_BATCH} from '../../../lib/notification-state.mjs';
 import {readJson,canRename,nextUsernameChange,validUsername,USERNAME_COOLDOWN_MS} from '../../../lib/account-security.mjs';
 import {regions} from '../../../lib/regions';
 import {NextResponse} from 'next/server';
@@ -38,7 +39,7 @@ async function run(req,{params}){
  const path=(await params).path.join('/'),method=req.method;
  const db=adminClient();
  if(method!=='GET'){const origin=req.headers.get('origin');if(!validOrigin(origin,req.headers.get('sec-fetch-site'),req.nextUrl.origin))return response({error:'Invalid origin.'},403);if(!req.headers.get('content-type')?.includes('application/json'))return response({error:'JSON required.'},415)}
- if(path==='session'&&method==='GET'){const p=await person(req,db);return response({signedIn:!!p,username:p?.username,passwordResetRequired:!!p?.password_reset_required,nextUsernameChange:nextUsernameChange(p?.username_changed_at),admin:!!p?.admin,online:true,emailSignup:process.env.GBA_EMAIL_SIGNUP_ENABLED==='true'})}
+ if(path==='session'&&method==='GET'){const p=await person(req,db);return response({signedIn:!!p,username:p?.username,notificationScope:p?hash("notice:"+p.id):null,passwordResetRequired:!!p?.password_reset_required,nextUsernameChange:nextUsernameChange(p?.username_changed_at),admin:!!p?.admin,online:true,emailSignup:process.env.GBA_EMAIL_SIGNUP_ENABLED==='true'})}
  if(path==='map-pins'&&method==='GET'){
  const pins=await must(db.from('gba_map_pins').select('id,latitude,longitude,label_id,gba_pin_labels(name),name,description,report_id,preview_media_id,updated_at,gba_reports(title,published)').order('updated_at',{ascending:true}).limit(5000));
  const publicMedia=await must(db.from('gba_media').select('id').eq('ready',true).eq('published',true));const mediaIds=new Set(publicMedia.map(x=>x.id));
@@ -151,6 +152,23 @@ async function run(req,{params}){
   const out=response({ok:true});out.cookies.set(cookie(),'',{httpOnly:true,secure:production(),sameSite:'strict',path:'/',maxAge:0});return out;
  }
  if(p.password_reset_required)return response({error:'Set your new password first.'},403);
+ if(path==='account/notifications'&&method==='GET'){
+  const read=[],dismissed=[],scope=hash('notice:'+p.id);
+  for(let offset=0;;offset+=500){
+   const rows=await must(db.from('gba_notification_receipts').select('event_id,action').eq('user_id',p.id).order('event_id').order('action').range(offset,offset+499));
+   for(const row of rows)(row.action==='read'?read:dismissed).push(row.event_id);
+   if(rows.length<500)break;
+  }
+  return response({scope,read,dismissed});
+ }
+ if(path==='account/notifications'&&method==='POST'){
+  const v=await readJson(req);
+  if(v.scope!==hash('notice:'+p.id)||!Array.isArray(v.read)||!Array.isArray(v.dismissed)||v.read.length+v.dismissed.length>RECEIPT_BATCH||![...v.read,...v.dismissed].every(validReceiptId))return response({error:'Invalid notification actions.'},400);
+  if(!await limit(db,'notifications:'+p.id,120))return response({error:'Too many notification changes.'},429);
+  const rows=[...new Set(v.read)].map(event_id=>({user_id:p.id,event_id,action:'read'})).concat([...new Set(v.dismissed)].map(event_id=>({user_id:p.id,event_id,action:'dismissed'})));
+  if(rows.length)await must(db.from('gba_notification_receipts').upsert(rows,{onConflict:'user_id,event_id,action',ignoreDuplicates:true}));
+  return response({ok:true});
+ }
  if(path==='account/username'&&method==='POST'){
   const v=await readJson(req),name=usernameOf(v.username),password=typeof v.password==='string'?v.password:'';
   if(!validUsername(name)||name===p.username||password.length<12||password.length>128)return response({error:'Enter a new username and your current password.'},400);
