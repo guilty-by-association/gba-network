@@ -29,3 +29,15 @@ test('person previews resolve for photo, video and audio without exposing unpubl
  }
  assert.equal(resolvePreview({...person,preview_media_id:null},[]),null);
 });
+test('people and organizations get their assigned photo in the grouped directory, not arbitrary gallery media',()=>{
+ const personPhoto={id:'abc1',mime:'image/webp',ready:true,published:true,url:'/api/media/abc1'};
+ const orgPhoto={id:'abc2',mime:'image/png',ready:true,published:true,url:'/api/media/abc2'};
+ const media=[personPhoto,orgPhoto];
+ const entries=[{kind:'folder',folderKind:'public-role',title:'Person',preview_media_id:personPhoto.id},{kind:'folder',folderKind:'organization',title:'Organization',preview_media_id:orgPhoto.id},{kind:'folder',folderKind:'organization',title:'No thumbnail'}];
+ const groups=directoryGroups(entries);
+ assert.deepEqual(groups.map(g=>g.title),['People','Organizations']);
+ assert.equal(resolvePreview(groups[0].items[0],media),personPhoto);
+ assert.equal(resolvePreview(groups[1].items.find(x=>x.title==='Organization'),media),orgPhoto);
+ assert.equal(resolvePreview(groups[1].items.find(x=>x.title==='No thumbnail'),media),null);
+ assert.equal(resolvePreview(groups[0].items[0],[{...personPhoto,published:false},orgPhoto]),null);
+});

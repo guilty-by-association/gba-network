@@ -7,7 +7,7 @@ export function PreviewMedia({item,compact=false}){
  if(item.mime?.startsWith('audio/'))return compact?<span className="record-thumbnail audio-thumbnail" aria-label="Audio">♫</span>:<audio className="record-preview-media" controls preload="metadata" src={url}/>;
  return null;
 }
-export function PreviewPicker({media=[],value,onChange,disabled=false,label="Preview media (optional)"}){
- const options=media.filter(m=>m.ready&&m.published),selected=options.find(m=>m.id===value);
- return <div className="record-preview-picker"><label>{label}<select disabled={disabled} value={value||''} onChange={e=>onChange(e.target.value||null)}><option value="">No preview</option>{value&&!selected&&<option value={value}>Unavailable / not public</option>}{options.map(m=><option key={m.id} value={m.id}>{m.title}</option>)}</select></label>{selected&&<PreviewMedia item={selected}/>}<small>Choose from published Gallery media.</small></div>;
+export function PreviewPicker({media=[],value,onChange,disabled=false,label="Preview media (optional)",thumbnailOnly=false}){
+ const options=media.filter(m=>m.ready&&m.published&&(!thumbnailOnly||/^(image|video)\//.test(m.mime||""))),selected=options.find(m=>m.id===value);
+ return <div className="record-preview-picker"><label>{label}<select disabled={disabled} value={value||''} onChange={e=>onChange(e.target.value||null)}><option value="">No preview</option>{value&&!selected&&<option value={value}>Unavailable / not public</option>}{options.map(m=><option key={m.id} value={m.id}>{m.title}</option>)}</select></label>{selected&&<PreviewMedia item={selected} compact={thumbnailOnly}/>}<small>Choose from published Gallery media.</small></div>;
 }

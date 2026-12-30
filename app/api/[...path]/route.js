@@ -264,6 +264,18 @@ async function run(req,{params}){
     must(db.from('gba_redactions').select('*').order('created_at',{ascending:false}).limit(200)),must(db.from('gba_folder_links').select('*')),must(db.from('gba_network_links').select('*')),must(db.from('gba_map_pins').select('id,name,report_id'))
    ]);return response({folders,networks,announcements,members:members.map(m=>({...m,admin:m.id===p.id})),redactions,folderLinks,networkLinks,pins})
   }
+  if(path==='admin/directory-thumbnail'&&method==='POST'){
+   const v=await readJson(req),id=v.preview_media_id;
+   if(!validId(v.id)||!(id===null||validId(id)))return response({error:'Invalid thumbnail.'},400);
+   if(id!==null){
+    if(v.attest!==true)return response({error:'Confirm public display.'},400);
+    const media=await must(db.from('gba_media').select('id,mime').eq('id',id).eq('ready',true).eq('published',true).maybeSingle());
+    if(!media||! /^(image|video)\//.test(media.mime))return response({error:'Choose a published photo or video.'},400);
+   }
+   const saved=await must(db.from('gba_folders').update({preview_media_id:id}).eq('id',v.id).in('kind',['organization','public-role']).select('id').maybeSingle());
+   if(!saved)return response({error:'Directory entry not found.'},404);
+   return response({ok:true,id:saved.id});
+  }
   if(['admin/folders','admin/networks','admin/announcements'].includes(path)&&['POST','DELETE'].includes(method)){
     const kind=path.split('/')[1],table='gba_'+kind,v=await readJson(req);
     if(v.id&&!validId(v.id))return response({error:'Invalid ID.'},400);
