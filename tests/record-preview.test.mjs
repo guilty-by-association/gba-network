@@ -83,3 +83,14 @@ test('marker text and thumbnail attachment survive public thumbnail masking',asy
  assert.equal(pinThumbnailPublicationAllowed(marker,true),false);
  assert.equal(pinThumbnailPublicationAllowed({...marker,label:'Suspect'}),false);
 });
+
+test('locally screened marker art is not blocked by ordinary label words',async()=>{
+ const {pinThumbnailPublicationAllowed}=await import('../lib/record-preview.mjs');
+ const event={name:'Public incident',description:'Incident illustration',label:'Suspect'};
+ assert.equal(pinThumbnailPublicationAllowed(event,false,'approved'),true);
+ assert.equal(pinThumbnailPublicationAllowed(event,false,'withheld'),false);
+ assert.equal(pinThumbnailPublicationAllowed(event,false,'unavailable'),false);
+ assert.equal(pinThumbnailPublicationAllowed(event,true,'approved'),false);
+ assert.equal(pinThumbnailPublicationAllowed({...event,description:'Private residence'},false,'approved'),false);
+ assert.equal(pinThumbnailPublicationAllowed(event,false,'unreviewed'),false);
+});

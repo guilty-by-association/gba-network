@@ -29,10 +29,10 @@ export function DirectoryThumbnail({entry,media,busy,request,perform,kind="folde
  const changed=value!==(entry.preview_media_id||null),valid=!value||!!selected;
  const save=()=>{
   if(busy||!changed||!valid)return;
-  if(value&&!confirm(kind==='pin'?'Attach this media as the marker thumbnail? It will be publicly displayed when eligible.':'Use this media as the public thumbnail? It will be visible on the public entry, even if the original is private.'))return;
+  if(value&&!confirm(kind==='pin'?'Attach this Marker thumbnail? The image will be checked locally before public display.':'Use this media as the public thumbnail? It will be visible on the public entry, even if the original is private.'))return;
   perform(async()=>{await request(endpoint,'POST',{id:entry.id,preview_media_id:value,attest:!!value});onSaved?.(value)},'Thumbnail saved.');
  };
- const upload=()=>{if(!file||busy)return;if(!confirm(kind==='pin'?'Attach this image as the marker thumbnail? It will be publicly displayed when eligible.':'Upload this image as the public thumbnail?'))return;perform(async()=>{
+ const upload=()=>{if(!file||busy)return;if(!confirm(kind==='pin'?'Attach this Marker thumbnail? The image will be checked locally before public display.':'Upload this image as the public thumbnail?'))return;perform(async()=>{
   if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>52428800||!file.size)throw Error('Choose a JPEG, PNG or WebP image up to 50 MB.');
   const u=await request('/api/admin/media','POST',{title:label,caption:'',mime:file.type,size:file.size,scope:'thumbnail',attest:true});
   const res=await fetch(u.uploadUrl,{method:'PUT',headers:{'Content-Type':file.type,'Cache-Control':'max-age=0','x-upsert':'false'},body:file});

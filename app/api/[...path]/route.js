@@ -13,6 +13,7 @@ import {networkLinkEndpoints,organizationIds,pinConnectionAllowed,isPersonMarker
 import {adminClient,hash,makeToken,usernameOf,alias,clean,validSource,prohibited,must} from '../../../lib/backend';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
+export const maxDuration=60;
 const cookieName='__Host-gba-session';
 const localCookie='gba-session';
 const production=()=>process.env.NODE_ENV==='production';
@@ -24,7 +25,19 @@ const mediaSelect='id,title,caption,mime,ready,published,created_at,scope,publis
 const mediaUrl=id=>'/api/media/'+id;
 const markerLinkSelect='id,name,description,latitude,longitude,area_marker,report_id,gba_pin_labels(name)';
 const peopleIds=folders=>new Set(folders.filter(f=>f.kind==='public-role').map(f=>f.id));
-const thumbnailCanPublish=pin=>pinThumbnailPublicationAllowed(pin,prohibited((pin.name||'')+' '+(pin.description||'')));
+const thumbnailCanPublish=pin=>pinThumbnailPublicationAllowed(pin,prohibited((pin.name||'')+' '+(pin.description||'')),pin.gba_media?.marker_image_review||'unreviewed');
+const markerReviewSelect='id,mime,scope,ready,published,object_path,marker_image_review';
+async function reviewMarkerMedia(db,item,{retry=false}={}){
+ if(!item?.ready||!item.mime?.startsWith('image/'))return 'unreviewed';
+ if(item.marker_image_review!=='unreviewed'&&!(retry&&item.marker_image_review==='unavailable'))return item.marker_image_review;
+ let review='unavailable';
+ try{
+  const info=await must(db.storage.from(bucket).info(item.object_path));
+  if(info.size>15*1024*1024)review='withheld';
+  else if(info.size>0){const blob=await must(db.storage.from(bucket).download(item.object_path));const {screenMarkerImage}=await import('../../../lib/marker-image-screen.mjs');review=await screenMarkerImage(await blob.arrayBuffer());}
+ }catch{review='unavailable'}
+ await must(db.from('gba_media').update({marker_image_review:review}).eq('id',item.id));return review;
+}
 const archiveTables={folder:'gba_folders',report:'gba_reports',media:'gba_media',pin:'gba_map_pins',network:'gba_networks'};
 async function exists(db,kind,id){return validId(id)&&archiveTables[kind]&&!!await must(db.from(archiveTables[kind]).select('id').eq('id',id).maybeSingle())}
 function visibleFolders(rows){const all=new Map(rows.map(x=>[x.id,x]));return rows.filter(x=>{const seen=new Set();while(x){if(!x.published||seen.has(x.id))return false;seen.add(x.id);if(!x.parent_id)return true;x=all.get(x.parent_id)}return false})}
@@ -46,7 +59,7 @@ const thumbnailScope=m=>['gallery','library','thumbnail'].includes(m.scope)&&thu
 const publicThumbnail=(record,thumbs,ids,kind='folder')=>{const item=kind==='pin'||thumbnailKinds.includes(record.kind)?thumbs.get(record.preview_media_id):null;return item?{...record,thumbnail:{id:item.id,mime:item.mime,url:mediaUrl(item.id),title:kind==='pin'?'Marker thumbnail':'Directory thumbnail',ready:true,published:true}}:publicPreview(record,ids)};
 async function publiclyUsedThumbnail(db,id){
  const candidates=await must(db.from('gba_folders').select('id').eq('preview_media_id',id).in('kind',thumbnailKinds).eq('published',true));
- const pins=await must(db.from('gba_map_pins').select('id,name,description,gba_pin_labels(name),report_id,gba_reports(published)').eq('preview_media_id',id));
+ const pins=await must(db.from('gba_map_pins').select('id,name,description,gba_pin_labels(name),report_id,gba_reports(published),gba_media(marker_image_review)').eq('preview_media_id',id));
  if(pins.some(x=>(!x.report_id||x.gba_reports?.published)&&thumbnailCanPublish(x)))return true;
  if(!candidates.length)return false;
  const ids=new Set(candidates.map(x=>x.id)),folders=await must(db.from('gba_folders').select('id,parent_id,published'));
@@ -59,12 +72,12 @@ async function run(req,{params}){
  if(method!=='GET'){const origin=req.headers.get('origin');if(!validOrigin(origin,req.headers.get('sec-fetch-site'),req.nextUrl.origin))return response({error:'Invalid origin.'},403);if(!req.headers.get('content-type')?.includes('application/json'))return response({error:'JSON required.'},415)}
  if(path==='session'&&method==='GET'){const p=await person(req,db);return response({signedIn:!!p,username:p?.username,notificationScope:p?hash("notice:"+p.id):null,notificationStart:p?.created_at||null,passwordResetRequired:!!p?.password_reset_required,nextUsernameChange:nextUsernameChange(p?.username_changed_at),admin:!!p?.admin,moderator:!!p?.moderator,staff:!!p?.staff,role:p?.role||'member',online:true,emailSignup:process.env.GBA_EMAIL_SIGNUP_ENABLED==='true'})}
  if(path==='map-pins'&&method==='GET'){
- const pins=await must(db.from('gba_map_pins').select('id,latitude,longitude,area_marker,label_id,gba_pin_labels(name),name,description,report_id,preview_media_id,updated_at,gba_reports(title,published)').order('updated_at',{ascending:true}).limit(5000));
+ const pins=await must(db.from('gba_map_pins').select('id,latitude,longitude,area_marker,label_id,gba_pin_labels(name),name,description,report_id,preview_media_id,updated_at,gba_reports(title,published),gba_media(marker_image_review)').order('updated_at',{ascending:true}).limit(5000));
  const visiblePins=pins.filter(x=>!x.report_id||x.gba_reports?.published).map(x=>publicPinThumbnailRecord(x,thumbnailCanPublish(x)));
  const publicMedia=await must(db.from('gba_media').select('id').eq('ready',true).eq('published',true).neq('scope','thumbnail'));const mediaIds=new Set(publicMedia.map(x=>x.id));
  const thumbIds=[...new Set(visiblePins.map(x=>x.preview_media_id).filter(Boolean))];
  const thumbs=new Map((thumbIds.length?await must(db.from('gba_media').select('id,mime,scope').eq('ready',true).in('id',thumbIds)):[]).filter(thumbnailScope).map(x=>[x.id,x]));
- return response({pins:visiblePins.map(({gba_reports,gba_pin_labels,...x})=>({...publicThumbnail(x,thumbs,mediaIds,'pin'),label:gba_pin_labels?.name||'',report_title:gba_reports?.title||''}))})
+ return response({pins:visiblePins.map(({gba_reports,gba_pin_labels,gba_media,...x})=>({...publicThumbnail(x,thumbs,mediaIds,'pin'),label:gba_pin_labels?.name||'',report_title:gba_reports?.title||''}))})
  }
  if(path==='gallery'&&method==='GET'){
  const items=await must(db.from('gba_media').select(mediaSelect).eq('ready',true).eq('published',true).neq('scope','thumbnail').order('created_at',{ascending:false}));
@@ -219,7 +232,7 @@ async function run(req,{params}){
   if(!p.staff)return response({error:'Staff access required.'},403);
   if(method!=='GET'&&!await limit(db,'admin-write:'+p.id,150))return response({error:'Too many changes. Try again later.'},429);
   if(path==='admin/map-pins'&&method==='GET'){
-   const [pins,labels]=await Promise.all([must(db.from('gba_map_pins').select('id,latitude,longitude,area_marker,label_id,gba_pin_labels(name),name,description,report_id,preview_media_id').order('updated_at',{ascending:true}).limit(5000)),must(db.from('gba_pin_labels').select('id,name').order('name'))]);return response({pins:pins.map(({gba_pin_labels,...x})=>({...x,label:gba_pin_labels?.name||'',thumbnail_public_eligible:thumbnailCanPublish({...x,gba_pin_labels})})),labels})
+   const [pins,labels]=await Promise.all([must(db.from('gba_map_pins').select('id,latitude,longitude,area_marker,label_id,gba_pin_labels(name),name,description,report_id,preview_media_id,gba_media(mime,marker_image_review)').order('updated_at',{ascending:true}).limit(5000)),must(db.from('gba_pin_labels').select('id,name').order('name'))]);return response({pins:pins.map(({gba_pin_labels,gba_media,...x})=>({...x,label:gba_pin_labels?.name||'',thumbnail_public_eligible:thumbnailCanPublish({...x,gba_pin_labels,gba_media}),thumbnail_review:gba_media?.marker_image_review||'unreviewed',thumbnail_mime:gba_media?.mime||''})),labels})
   }
   if(path==='admin/pin-labels'&&method==='POST'){
    const v=await readJson(req),name=clean(v.name,100);
@@ -248,12 +261,22 @@ async function run(req,{params}){
    if(Object.hasOwn(v,'preview_media_id')){
     const id=v.preview_media_id;
     if(id!==null){if(!validId(id)||v.preview_attest!==true)return response({error:'Confirm public thumbnail display.'},400);
-    const media=await must(db.from('gba_media').select('id,mime,scope,ready,published').eq('id',id).maybeSingle());
-    if(!pinThumbnailAllowed(media))return response({error:'Choose an approved thumbnail.'},400)}
+    const media=await must(db.from('gba_media').select(markerReviewSelect).eq('id',id).maybeSingle());
+    if(!pinThumbnailAllowed(media))return response({error:'Choose an approved thumbnail.'},400);
+    await reviewMarkerMedia(db,media)}
     pin.preview_media_id=id
+   }else if(v.id){
+    const current=await must(db.from('gba_map_pins').select('preview_media_id').eq('id',v.id).maybeSingle());
+    if(current?.preview_media_id){const media=await must(db.from('gba_media').select(markerReviewSelect).eq('id',current.preview_media_id).maybeSingle());await reviewMarkerMedia(db,media,{retry:true})}
    }
    const saved=v.id?await must(db.from('gba_map_pins').update(pin).eq('id',v.id).select('id').single()):await must(db.from('gba_map_pins').insert(pin).select('id').single());
    return response({ok:true,id:saved.id})
+  }
+  if(path==='admin/marker-thumbnail-review'&&method==='POST'){
+   const v=await readJson(req);if(!validId(v.id))return response({error:'Select a marker.'},400);
+   const pin=await must(db.from('gba_map_pins').select('preview_media_id').eq('id',v.id).maybeSingle());if(!pin?.preview_media_id)return response({error:'No attached thumbnail.'},404);
+   const media=await must(db.from('gba_media').select(markerReviewSelect).eq('id',pin.preview_media_id).maybeSingle());if(!media?.ready||!media.mime?.startsWith('image/'))return response({error:'Select an image thumbnail.'},400);
+   const review=await reviewMarkerMedia(db,media,{retry:true});return response({ok:true,review});
   }
   if(path==='admin/media'&&method==='GET'){
    const items=await must(db.from('gba_media').select(mediaSelect).order('created_at',{ascending:false}));
@@ -323,8 +346,9 @@ async function run(req,{params}){
    if(id!==null){
     if(isPin&&!await exists(db,'pin',v.id))return response({error:'Entry not found.'},404);
     if(v.attest!==true)return response({error:'Confirm public display.'},400);
-    const media=await must(db.from('gba_media').select('id,mime,scope,published').eq('id',id).eq('ready',true).maybeSingle());
+    const media=await must(db.from('gba_media').select(isPin?markerReviewSelect:'id,mime,scope,published').eq('id',id).eq('ready',true).maybeSingle());
     if(!media||!(thumbnailScope(media)||(isPin&&media.published&&['gallery','library'].includes(media.scope)&&media.mime?.startsWith('audio/'))))return response({error:'Choose an approved photo or video.'},400);
+    if(isPin)await reviewMarkerMedia(db,media);
    }
    const update=db.from(isPin?'gba_map_pins':'gba_folders').update({preview_media_id:id}).eq('id',v.id);
    const saved=await must((isPin?update:update.in('kind',['organization','public-role'])).select('id').maybeSingle());
