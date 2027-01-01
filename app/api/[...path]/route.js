@@ -98,6 +98,10 @@ async function run(req,{params}){
   const about=await must(db.from('gba_about').select('heading,body,updated_at').eq('slot',1).single());
   return response({about});
  }
+ if(path==='documentation'&&method==='GET'){
+  const documentation=await must(db.from('gba_documentation').select('sections,updated_at').eq('slot',1).single());
+  return response({documentation});
+ }
  if(path==='reports'&&method==='GET'){const [reports,allFolders,networks,announcements,folderLinks,networkLinks]=await Promise.all([
  must(db.from('gba_reports').select('*').eq('published',true).order('updated_at',{ascending:false})),
  must(db.from('gba_folders').select('*').order('name')),
@@ -235,12 +239,14 @@ async function run(req,{params}){
  if(path.startsWith('admin/')){
   if(!p.staff)return response({error:'Staff access required.'},403);
   if(method!=='GET'&&!await limit(db,'admin-write:'+p.id,150))return response({error:'Too many changes. Try again later.'},429);
-  if(path==='admin/about'&&method==='POST'){
+  if(path==='admin/documentation'&&method==='POST'){
    if(!p.admin)return response({error:'Administrator access required.'},403);
-   const v=await readJson(req),heading=typeof v.heading==='string'?v.heading.trim():'',body=typeof v.body==='string'?v.body.trim():'';
-   if(!heading||!body||heading.length>200||body.length>20000)return response({error:'Enter a heading and body within the field limits.'},400);
-   const about=await must(db.from('gba_about').update({heading,body,updated_at:time()}).eq('slot',1).select('heading,body,updated_at').single());
-   return response({about});
+   const v=await readJson(req);
+   if(!Array.isArray(v.sections)||v.sections.length<1||v.sections.length>30||v.sections.some(s=>!Array.isArray(s)||s.length!==2||s.some(x=>typeof x!=='string')))return response({error:'Provide between 1 and 30 documentation sections.'},400);
+   const sections=v.sections.map(([title,body])=>[title.trim(),body.trim()]);
+   if(sections.some(([title,body])=>!title||!body||title.length>200||body.length>20000))return response({error:'All sections need a heading and body within the field limits.'},400);
+   const documentation=await must(db.from('gba_documentation').update({sections,updated_at:time()}).eq('slot',1).select('sections,updated_at').single());
+   return response({documentation});
   }
   if(path==='admin/map-pins'&&method==='GET'){
    const [pins,labels]=await Promise.all([must(db.from('gba_map_pins').select('id,latitude,longitude,area_marker,label_id,gba_pin_labels(name),name,description,report_id,preview_media_id,gba_media(mime,marker_image_review)').order('updated_at',{ascending:true}).limit(5000)),must(db.from('gba_pin_labels').select('id,name').order('name'))]);return response({pins:pins.map(({gba_pin_labels,gba_media,...x})=>({...x,label:gba_pin_labels?.name||'',thumbnail_public_eligible:thumbnailCanPublish({...x,gba_pin_labels,gba_media}),thumbnail_review:gba_media?.marker_image_review||'unreviewed',thumbnail_mime:gba_media?.mime||''})),labels})
