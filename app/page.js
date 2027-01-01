@@ -85,6 +85,7 @@ function Ticker({items,reports,onClick,onReport,notifications}){
 }
 export default function App(){
  const [session,setSession]=useState(null),[online,setOnline]=useState(false),[data,setData]=useState({reports:[],folders:[],networks:[],announcements:[],pins:[],gallery:[],folderLinks:[],networkLinks:[]});
+ const [documentation,setDocumentation]=useState(docs);
  const [about,setAbout]=useState({heading:'Birds of a feather flock together.',body:'We investigate misconduct, publish evidence and document connections.'});
  const [linked,setLinked]=useState(null);const [view,setView]=useState('Dashboard'),[boot,setBoot]=useState(true),[progress,setProgress]=useState(0),[detail,setDetail]=useState(null);
  const audio=useArchiveAudio();const notifications=useNotificationState(session);
@@ -93,6 +94,7 @@ export default function App(){
  const reloadRecords=async()=>{try{const [r,m,g]=await Promise.all([request('/api/reports'),request('/api/map-pins'),request('/api/gallery')]);const next={reports:r.reports||[],folders:r.folders||[],networks:r.networks||[],announcements:r.announcements||[],pins:m.pins||[],gallery:g.items||[],folderLinks:r.folderLinks||[],networkLinks:r.networkLinks||[]};setData(old=>JSON.stringify(old)===JSON.stringify(next)?old:next)}catch{}};
  useEffect(()=>{reloadSession();reloadRecords();const tick=setInterval(()=>{reloadSession();reloadRecords()},20000);return()=>clearInterval(tick)},[]);
  useEffect(()=>{if(view!=='About')return;let active=true;const refreshAbout=()=>request('/api/about').then(r=>{if(active&&r.about)setAbout(r.about)}).catch(()=>{});refreshAbout();const timer=setInterval(refreshAbout,20000);return()=>{active=false;clearInterval(timer)}},[view]);
+ useEffect(()=>{if(view!=='Documentation')return;let active=true;const refresh=()=>request('/api/documentation').then(r=>{if(active&&Array.isArray(r.documentation?.sections))setDocumentation(r.documentation.sections)}).catch(()=>{});refresh();const timer=setInterval(refresh,20000);return()=>{active=false;clearInterval(timer)}},[view]);
  const nav=n=>{setLinked(null);setDetail(null);setView(n);window.scrollTo(0,0)};
  const openRecord=(kind,id)=>{if(kind==='report'){const r=allRecords.find(x=>x.id===id);if(r){nav('Reports');setDetail(r)}}else if(kind==='folder'){nav('Directory');setLinked({kind,id})}else if(kind==='media'){nav('Gallery');setLinked({kind,id})}else if(kind==='pin'){nav('Map');setLinked({kind,id})}else if(kind==='network'){nav('Networks');setLinked({kind,id})}};
  const openGraph=(kind,id)=>{nav('Networks');setLinked({kind,id})};
@@ -112,7 +114,7 @@ export default function App(){
  {view==='Networks'&&<NetworkGraph key={linked?linked.kind+':'+linked.id:'network-list'} initialId={linked?.id} initialKind={linked?.kind} data={data} records={allRecords} onOpen={openRecord} onGraph={openGraph}/>}
  {view==='Announcements'&&<Announcements items={data.announcements} gallery={data.gallery}/>}
  {view==='Submit Information'&&(session?.signedIn?<Submit admin={session?.staff}/>:<div className="form"><h2>Account Required</h2><button className="primary" onClick={()=>nav('Account')}>Continue to Account</button></div>)}
- {(view==='Documentation'||view==='Legal Notice')&&(view==='Documentation'?docs:legal).map(([title,body])=><article className="article" key={title}><h2 className="title-case">{title}</h2><p>{body}</p></article>)}
+ {(view==='Documentation'||view==='Legal Notice')&&(view==='Documentation'?documentation:legal).map(([title,body],i)=><article className="article" key={i}><h2 className="title-case" style={{overflowWrap:'anywhere'}}>{title}</h2><p style={view==='Documentation'?{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}:undefined}>{body}</p></article>)}
  {view==='About'&&<div className="about"><h2>{about.heading}</h2><p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{about.body}</p><button className="outline" onClick={()=>nav('Documentation')}>Documentation</button></div>}
  {view==='Legal Notice'&&<div className="legal-links"><h2>Statutory References</h2><a href="https://www.law.cornell.edu/uscode/text/18/2261A" target="_blank" rel="noreferrer">18 U.S.C. § 2261A: Stalking</a><a href="https://www.law.cornell.edu/uscode/text/18/875" target="_blank" rel="noreferrer">18 U.S.C. § 875: Interstate Communications</a><a href="https://www.law.cornell.edu/uscode/text/18/119" target="_blank" rel="noreferrer">18 U.S.C. § 119: Restricted Personal Information</a><button className="outline" onClick={()=>nav('Redact Request')}>Redact Request</button></div>}
  {view==='Account'&&<Account session={session} onSession={reloadSession}/>} {view==='Redact Request'&&<Redact/>}{view==='Administration'&&<Admin session={session} reloadRecords={reloadRecords} onOpenRecord={openRecord}/>}
