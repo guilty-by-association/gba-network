@@ -118,3 +118,13 @@ test('People can link bidirectionally to precise or approximate public incident 
  assert.equal(isPersonMarker({...marker,description:'40.12345, -74.12345'}),false);
  assert.equal(isPersonMarker({...marker,label:'Predator'}),false);
 });
+
+test('Neutral precise marker metadata is accepted without an approximate area or report',async()=>{
+ const {isPersonMarker,pinConnectionAllowed}=await import('../lib/network-graph.mjs');
+ const marker={id:'test',name:'Test',description:'Test',label:'Test',latitude:40.7128,longitude:-74.006,area_marker:false,report_id:null};
+ assert.equal(isPersonMarker(marker),true);
+ assert.equal(isPersonMarker({...marker,description:'Private residence'}),false);
+ const eligible=new Set([marker].filter(isPersonMarker).map(x=>x.id));
+ assert.equal(pinConnectionAllowed('folder','person','pin','test',new Set(),new Set(['person']),eligible),true);
+ assert.equal(pinConnectionAllowed('pin','test','folder','person',new Set(),new Set(['person']),eligible),true);
+});
