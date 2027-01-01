@@ -95,7 +95,7 @@ test('incident pins can branch from networks, organizations, reports and media, 
  assert.deepEqual(neighborsFor(edges,'pin:p').map(e=>e.other),['network:n','folder:org','media:m','report:r']);
 });
 
-test('People can link bidirectionally to precise or approximate public incident markers without a report',async()=>{
+test('Person-to-marker connections are disabled in both directions; organization links remain available',async()=>{
  const {generalizeIncidentPoint,isPersonMarker,pinConnectionAllowed}=await import('../lib/network-graph.mjs');
  const people=new Set(['person']),orgs=new Set(['org']);
  const marker={id:'area',name:'Community meeting',description:'Public demonstration',label:'Event',area_marker:true,...generalizeIncidentPoint(40.7128,-74.006),report_id:null};
@@ -104,10 +104,12 @@ test('People can link bidirectionally to precise or approximate public incident 
  const precise={...marker,id:'exact',area_marker:false,latitude:40.7128,longitude:-74.006};
  assert.equal(isPersonMarker(precise),true);
  const area=new Set([marker,precise].filter(isPersonMarker).map(x=>x.id));
- assert.ok(pinConnectionAllowed('folder','person','pin','area',orgs,people,area));
- assert.ok(pinConnectionAllowed('pin','area','folder','person',orgs,people,area));
- assert.ok(pinConnectionAllowed('folder','person','pin','exact',orgs,people,area));
- assert.ok(pinConnectionAllowed('pin','exact','folder','person',orgs,people,area));
+ assert.equal(pinConnectionAllowed('folder','org','pin','exact',orgs),true);
+ assert.equal(pinConnectionAllowed('pin','exact','folder','org',orgs),true);
+ assert.equal(pinConnectionAllowed('folder','person','pin','area',orgs,people,area),false);
+ assert.equal(pinConnectionAllowed('pin','area','folder','person',orgs,people,area),false);
+ assert.equal(pinConnectionAllowed('folder','person','pin','exact',orgs,people,area),false);
+ assert.equal(pinConnectionAllowed('pin','exact','folder','person',orgs,people,area),false);
  assert.equal(pinConnectionAllowed('folder','person','pin','private',orgs,people,area),false);
  assert.equal(isPersonMarker({...marker,area_marker:false}),true);
  assert.equal(isPersonMarker({...marker,latitude:40.7128}),true);
@@ -125,6 +127,14 @@ test('Neutral precise marker metadata is accepted without an approximate area or
  assert.equal(isPersonMarker(marker),true);
  assert.equal(isPersonMarker({...marker,description:'Private residence'}),false);
  const eligible=new Set([marker].filter(isPersonMarker).map(x=>x.id));
- assert.equal(pinConnectionAllowed('folder','person','pin','test',new Set(),new Set(['person']),eligible),true);
- assert.equal(pinConnectionAllowed('pin','test','folder','person',new Set(),new Set(['person']),eligible),true);
+ assert.equal(pinConnectionAllowed('folder','person','pin','test',new Set(),new Set(['person']),eligible),false);
+ assert.equal(pinConnectionAllowed('pin','test','folder','person',new Set(),new Set(['person']),eligible),false);
+});
+
+test('existing direct person-marker links are identified for hiding without deleting records',async()=>{
+ const {isPersonMarkerConnection}=await import('../lib/network-graph.mjs');const people=new Set(['person']);
+ assert.equal(isPersonMarkerConnection('folder','person','pin','m',people),true);
+ assert.equal(isPersonMarkerConnection('pin','m','folder','person',people),true);
+ assert.equal(isPersonMarkerConnection('folder','org','pin','m',people),false);
+ assert.equal(isPersonMarkerConnection('pin','m','network','n',people),false);
 });

@@ -73,3 +73,13 @@ test('marker thumbnails are for public incidents not personal location listings'
  assert.equal(pinThumbnailTextAllowed('Private listing','123 Example Street','Incident'),false);
  assert.equal(pinThumbnailTextAllowed('Person listing','Personal profile','Predator'),false);
 });
+
+test('marker text and thumbnail attachment survive public thumbnail masking',async()=>{
+ const {pinThumbnailPublicationAllowed,publicPinThumbnailRecord}=await import('../lib/record-preview.mjs');
+ const marker={name:'Public event',description:'Notes',label:'Incident',preview_media_id:'photo'};
+ assert.equal(pinThumbnailPublicationAllowed(marker),true);
+ assert.equal(publicPinThumbnailRecord(marker,true),marker);
+ const suppressed=publicPinThumbnailRecord(marker,false);assert.equal(suppressed.preview_media_id,null);assert.equal(suppressed.name,marker.name);assert.equal(suppressed.description,marker.description);assert.equal(marker.preview_media_id,'photo');
+ assert.equal(pinThumbnailPublicationAllowed(marker,true),false);
+ assert.equal(pinThumbnailPublicationAllowed({...marker,label:'Suspect'}),false);
+});
