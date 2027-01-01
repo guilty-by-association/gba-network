@@ -95,20 +95,26 @@ test('incident pins can branch from networks, organizations, reports and media, 
  assert.deepEqual(neighborsFor(edges,'pin:p').map(e=>e.other),['network:n','folder:org','media:m','report:r']);
 });
 
-test('People can link bidirectionally to public incident area markers without a report',async()=>{
+test('People can link bidirectionally to precise or approximate public incident markers without a report',async()=>{
  const {generalizeIncidentPoint,isPersonMarker,pinConnectionAllowed}=await import('../lib/network-graph.mjs');
  const people=new Set(['person']),orgs=new Set(['org']);
  const marker={id:'area',name:'Community meeting',description:'Public demonstration',label:'Event',area_marker:true,...generalizeIncidentPoint(40.7128,-74.006),report_id:null};
  assert.deepEqual(generalizeIncidentPoint(40.7128,-74.006),{latitude:40.7,longitude:-74});
  assert.equal(isPersonMarker(marker),true);
- const area=new Set([marker.id]);
+ const precise={...marker,id:'exact',area_marker:false,latitude:40.7128,longitude:-74.006};
+ assert.equal(isPersonMarker(precise),true);
+ const area=new Set([marker,precise].filter(isPersonMarker).map(x=>x.id));
  assert.ok(pinConnectionAllowed('folder','person','pin','area',orgs,people,area));
  assert.ok(pinConnectionAllowed('pin','area','folder','person',orgs,people,area));
- assert.equal(pinConnectionAllowed('folder','person','pin','exact',orgs,people,area),false);
- assert.equal(isPersonMarker({...marker,area_marker:false}),false);
- assert.equal(isPersonMarker({...marker,latitude:40.7128}),false);
+ assert.ok(pinConnectionAllowed('folder','person','pin','exact',orgs,people,area));
+ assert.ok(pinConnectionAllowed('pin','exact','folder','person',orgs,people,area));
+ assert.equal(pinConnectionAllowed('folder','person','pin','private',orgs,people,area),false);
+ assert.equal(isPersonMarker({...marker,area_marker:false}),true);
+ assert.equal(isPersonMarker({...marker,latitude:40.7128}),true);
+ assert.equal(isPersonMarker({...precise,latitude:100}),false);
  assert.equal(isPersonMarker({...marker,description:'123 Example Street'}),false);
  assert.equal(isPersonMarker({...marker,description:'Private residence'}),false);
+ assert.equal(isPersonMarker({...precise,description:'Private residence'}),false);
  assert.equal(isPersonMarker({...marker,description:'40.12345, -74.12345'}),false);
  assert.equal(isPersonMarker({...marker,label:'Predator'}),false);
 });
