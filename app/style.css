@@ -569,3 +569,18 @@ button:not(.primary):not(.boot-ready):not(.brand):hover{background-color:#000;co
 
 .member-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;justify-content:flex-end;min-width:0}
 @media(max-width:640px){.member-actions{justify-content:flex-start;width:100%}}
+
+/* Directory person detail: keep photos separate from the textual record. */
+.person-detail-head{display:flex;align-items:center;gap:18px}
+.person-preview{flex:0 0 88px;width:88px;height:88px;display:grid;place-items:center}
+.person-preview:empty{display:none}
+.person-preview .record-thumbnail{width:88px;height:88px;object-fit:cover}
+.person-detail-tabs{display:flex;gap:8px;border-bottom:1px solid #555}
+.person-detail-tabs button,.record-picker-tabs button{background:#000;color:#fff;border-color:#555}
+.person-detail-tabs button[aria-pressed=true],.record-picker-tabs button[aria-pressed=true]{border-color:#fff;border-bottom:2px solid #fff;color:#fff}
+.archive-folder-about p{white-space:pre-wrap;line-height:1.65}
+.person-gallery{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr));gap:16px}
+.person-gallery figure{margin:0;border:1px solid #444;min-width:0;padding:8px}
+.person-gallery figure button{padding:0;width:100%;background:#000;display:block}
+.person-gallery .record-preview-media{margin:0 auto;width:100%;height:220px;object-fit:contain}
+.person-gallery figcaption{padding:10px 4px 4px;overflow-wrap:anywhere;color:#eee}

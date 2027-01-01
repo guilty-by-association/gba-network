@@ -219,7 +219,7 @@ async function run(req,{params}){
   if(!p.staff)return response({error:'Staff access required.'},403);
   if(method!=='GET'&&!await limit(db,'admin-write:'+p.id,150))return response({error:'Too many changes. Try again later.'},429);
   if(path==='admin/map-pins'&&method==='GET'){
-   const [pins,labels]=await Promise.all([must(db.from('gba_map_pins').select('id,latitude,longitude,area_marker,label_id,gba_pin_labels(name),name,description,report_id,preview_media_id').order('updated_at',{ascending:true}).limit(5000)),must(db.from('gba_pin_labels').select('id,name').order('name'))]);return response({pins:pins.map(({gba_pin_labels,...x})=>({...x,label:gba_pin_labels?.name||''})),labels})
+   const [pins,labels]=await Promise.all([must(db.from('gba_map_pins').select('id,latitude,longitude,area_marker,label_id,gba_pin_labels(name),name,description,report_id,preview_media_id').order('updated_at',{ascending:true}).limit(5000)),must(db.from('gba_pin_labels').select('id,name').order('name'))]);return response({pins:pins.map(({gba_pin_labels,...x})=>({...x,label:gba_pin_labels?.name||'',person_marker_eligible:eligibleAreaIds([{...x,gba_pin_labels}]).has(x.id)})),labels})
   }
   if(path==='admin/pin-labels'&&method==='POST'){
    const v=await readJson(req),name=clean(v.name,100);
@@ -318,7 +318,7 @@ async function run(req,{params}){
     must(db.from('gba_announcements').select('*').order('updated_at',{ascending:false})),
     must(db.from('gba_profiles').select(p.admin?'id,username,created_at,banned,moderator,password_reset_requested_at,password_reset_required':'id,username,created_at,banned,moderator').order('created_at',{ascending:false}).limit(500)),
     must(db.from('gba_redactions').select('*').order('created_at',{ascending:false}).limit(200)),must(db.from('gba_folder_links').select('*')),must(db.from('gba_network_links').select('*')),must(db.from('gba_map_pins').select(markerLinkSelect))
-   ]);return response({folders,networks,announcements,members:members.map(m=>({...m,role:accountRole(m,p.ownerId),admin:m.id===p.ownerId,moderator:m.id!==p.ownerId&&m.moderator===true})),redactions,folderLinks,networkLinks,pins:pins.map(({gba_pin_labels,...x})=>({...x,label:gba_pin_labels?.name||''}))})
+   ]);return response({folders,networks,announcements,members:members.map(m=>({...m,role:accountRole(m,p.ownerId),admin:m.id===p.ownerId,moderator:m.id!==p.ownerId&&m.moderator===true})),redactions,folderLinks,networkLinks,pins:pins.map(({gba_pin_labels,...x})=>({...x,label:gba_pin_labels?.name||'',person_marker_eligible:eligibleAreaIds([{...x,gba_pin_labels}]).has(x.id)}))})
   }
   if(['admin/directory-thumbnail','admin/pin-thumbnail'].includes(path)&&method==='POST'){
    const isPin=path==='admin/pin-thumbnail';
