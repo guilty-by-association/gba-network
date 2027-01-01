@@ -1,23 +1,25 @@
 'use client';
 import {useEffect,useState} from 'react';
 import {DirectoryThumbnail,DirectoryConnections,relationshipNodes} from './archive-editor';
-import {relationshipEdges} from '../lib/network-graph.mjs';
+import {relationshipEdges,generalizeIncidentPoint,incidentAreaTextAllowed} from '../lib/network-graph.mjs';
 import PinMap from './pin-map';
 import {PreviewMedia} from './record-preview';
 import {pinThumbnailAllowed,pinThumbnailTextAllowed} from '../lib/record-preview.mjs';
 export default function PinEditor({request,perform,busy,reports=[],media=[],workspace={folders:[],networks:[],pins:[],networkLinks:[]},onOpenRecord,initialId=''}){
  const [pins,setPins]=useState([]),[active,setActive]=useState(false),[selected,setSelected]=useState(null),[draft,setDraft]=useState(null),[error,setError]=useState(''),[name,setName]=useState(''),[labelId,setLabelId]=useState(''),[labels,setLabels]=useState([]),[labelEdit,setLabelEdit]=useState(''),[labelName,setLabelName]=useState(''),[description,setDescription]=useState(''),[reportId,setReportId]=useState(''),[previewId,setPreviewId]=useState(null),[attest,setAttest]=useState(false),[location,setLocation]=useState(''),[results,setResults]=useState([]),[focusPoint,setFocusPoint]=useState(null),[searching,setSearching]=useState(false);
+ const [areaMarker,setAreaMarker]=useState(false);
  const [thumbnailFile,setThumbnailFile]=useState(null),[thumbnailUrl,setThumbnailUrl]=useState(''),[fileKey,setFileKey]=useState(0);
  const resetUpload=()=>{setThumbnailFile(null);setFileKey(k=>k+1)};
  useEffect(()=>{if(!thumbnailFile){setThumbnailUrl('');return}const url=URL.createObjectURL(thumbnailFile);setThumbnailUrl(url);return()=>URL.revokeObjectURL(url)},[thumbnailFile]);
  const thumbnailOptions=media.filter(m=>pinThumbnailAllowed(m)&&(m.scope!=='thumbnail'||m.id===selected?.preview_media_id));
  const load=async(focus=initialId)=>{try{const r=await request('/api/admin/map-pins');setPins(r.pins||[]);setLabels(r.labels||[]);const match=(r.pins||[]).find(p=>p.id===focus);if(match){select(match);setFocusPoint({latitude:match.latitude,longitude:match.longitude})}}catch(e){setError(e.message)}};
  useEffect(()=>{load()},[]);
- const clear=()=>{resetUpload();setActive(false);setSelected(null);setDraft(null);setName('');setLabelId('');setDescription('');setReportId('');setPreviewId(null);setAttest(false);setLocation('');setResults([]);setError('')};
+ const clear=()=>{setAreaMarker(false);resetUpload();setActive(false);setSelected(null);setDraft(null);setName('');setLabelId('');setDescription('');setReportId('');setPreviewId(null);setAttest(false);setLocation('');setResults([]);setError('')};
  const add=()=>{clear();setActive(true)};
- const select=p=>{resetUpload();setSelected(p);setDraft(null);setActive(false);setName(p.name||'');setLabelId(p.label_id||'');setDescription(p.description||'');setReportId(p.report_id||'');setPreviewId(p.preview_media_id||null);setAttest(false)};
+ const select=p=>{setAreaMarker(p.area_marker===true);resetUpload();setSelected(p);setDraft(null);setActive(false);setName(p.name||'');setLabelId(p.label_id||'');setDescription(p.description||'');setReportId(p.report_id||'');setPreviewId(p.preview_media_id||null);setAttest(false)};
  const move=()=>{if(selected){setDraft({latitude:selected.latitude,longitude:selected.longitude});setActive(true)}};
  const savePin=()=>{
+  if(areaMarker&&!incidentAreaTextAllowed(name,description,labels.find(l=>l.id===labelId)?.name||'')){setError('Incident areas cannot include personal locations or precise addresses.');return}
   const changed=!!thumbnailFile||previewId!==(selected?.preview_media_id||null);
   if((thumbnailFile||previewId)&&!pinThumbnailTextAllowed(name,description,labels.find(l=>l.id===labelId)?.name||'')){setError('Thumbnails are for public incident records without personal locations.');return}
   if(changed&&(thumbnailFile||previewId)&&!confirm('Use this media as the public marker thumbnail?'))return;
@@ -32,7 +34,7 @@ export default function PinEditor({request,perform,busy,reports=[],media=[],work
     await request('/api/admin/media/finalize','POST',{id:u.id});
     id=u.id;
    }
-   const saved=await request('/api/admin/map-pins','POST',{...(selected?{id:selected.id}:{}),latitude:draft.latitude,longitude:draft.longitude,label_id:labelId||null,name,description,report_id:reportId||null,attest,...(changed?{preview_media_id:id||null,preview_attest:true}:{})});
+   const saved=await request('/api/admin/map-pins','POST',{...(selected?{id:selected.id}:{}),latitude:draft.latitude,longitude:draft.longitude,area_marker:areaMarker,label_id:labelId||null,name,description,report_id:reportId||null,attest,...(changed?{preview_media_id:id||null,preview_attest:true}:{})});
    clear();await load(saved.id);
   },'Pin Saved.')
  };
@@ -48,10 +50,10 @@ export default function PinEditor({request,perform,busy,reports=[],media=[],work
  <h3>Marker Thumbnail</h3>
  <div className="pin-thumbnail-upload"><span className="directory-thumbnail-sample">{thumbnailUrl?<img className="record-thumbnail" src={thumbnailUrl} alt="Selected thumbnail"/>:<PreviewMedia item={thumbnailOptions.find(m=>m.id===previewId)} compact/>}</span><label>Upload Thumbnail<input key={fileKey} aria-label="Upload Thumbnail" type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e=>{const file=e.target.files[0];if(file){setThumbnailFile(file);setPreviewId(null)}}}/></label>{thumbnailFile&&<button type="button" className="outline" disabled={busy} onClick={resetUpload}>Remove upload</button>}</div>
  <label>Choose existing media (optional)<select value={thumbnailFile?'':previewId||''} disabled={busy} onChange={e=>{resetUpload();setPreviewId(e.target.value||null)}}><option value="">No thumbnail</option>{previewId&&!thumbnailOptions.some(m=>m.id===previewId)&&!thumbnailFile&&<option value={previewId}>Current thumbnail</option>}{thumbnailOptions.map(m=><option key={m.id} value={m.id}>{m.title}{m.scope==='library'&&!m.published?' · Library':''}</option>)}</select></label>
- </section>}{active&&<label className="check"><input type="checkbox" checked={attest} onChange={e=>setAttest(e.target.checked)}/>This marks a public incident, not a private residence or personal location, and meets editorial standards.</label>}</div>}
+ </section>}<label className="check"><input type="checkbox" checked={areaMarker} disabled={!active} onChange={e=>setAreaMarker(e.target.checked)}/>Incident area (approximate location, eligible for People connections)</label>{active&&areaMarker&&<small>Saving rounds the marker to an area of roughly 10 km, not an exact address.</small>}{active&&<label className="check"><input type="checkbox" checked={attest} onChange={e=>setAttest(e.target.checked)}/>This marks a public incident, not a private residence or personal location, and meets editorial standards.</label>}</div>}
  {active&&<section className="pin-location"><div className="line"><input aria-label="Address or coordinates" value={location} onChange={e=>setLocation(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();locate()}}} placeholder="Address, street, area or latitude, longitude"/><button type="button" className="outline" disabled={searching||!location.trim()} onClick={locate}>{searching?'Locating…':'Set Pin'}</button></div>{results.map((x,i)=><button className="map-result" key={i} onClick={()=>{place(x);setResults([]);setLocation('')}}><strong>{x.name}</strong><small>{x.label}</small></button>)}</section>}
  {selected&&!active&&<DirectoryThumbnail key={selected.id+':'+(selected.preview_media_id||'')} kind="pin" entry={selected} media={media} busy={busy} request={request} perform={perform} onSaved={id=>{setSelected(p=>({...p,preview_media_id:id}));setPreviewId(id);setPins(ps=>ps.map(p=>p.id===selected.id?{...p,preview_media_id:id}:p))}}/>}
- <PinMap reports={reports} gallery={media.map(m=>m.ready&&(['library','thumbnail'].includes(m.scope))?{...m,published:true}:m)} preview={{label:labels.find(l=>l.id===labelId)?.name||'',name,description,report_id:reportId,preview_media_id:previewId}} focusPoint={focusPoint} pins={pins} editor active={active} selectedId={selected?.id} draft={draft} onPick={pick} onSelect={p=>{if(!active)select(p)}}/>
+ <PinMap reports={reports} gallery={media.map(m=>m.ready&&(['library','thumbnail'].includes(m.scope))?{...m,published:true}:m)} preview={{area_marker:areaMarker,label:labels.find(l=>l.id===labelId)?.name||'',name,description,report_id:reportId,preview_media_id:previewId}} focusPoint={focusPoint} pins={pins} editor active={active} selectedId={selected?.id} draft={draft&&areaMarker?generalizeIncidentPoint(draft.latitude,draft.longitude):draft} onPick={pick} onSelect={p=>{if(!active)select(p)}}/>
  {selected&&!active&&<DirectoryConnections kind="pin" key={selected.id} entry={selected} nodes={relationshipNodes(workspace,reports,media)} edges={relationshipEdges(workspace.networkLinks,reports,workspace.pins)} request={request} perform={perform} busy={busy} onOpen={k=>onOpenRecord?.(...k.split(':'))}/> }
  {error&&<p role="alert">{error}</p>}
  </section>

@@ -2,12 +2,12 @@
 import {PreviewMedia,PreviewPicker} from './record-preview';
 import {resolvePreview,pinThumbnailTextAllowed} from '../lib/record-preview.mjs';
 import {useState} from 'react';
-import {neighborsFor,availableTargets,relationshipEdges,networkLinkEndpoints,organizationIds,pinConnectionAllowed} from '../lib/network-graph.mjs';
-const kinds={folder:'Directory',report:'Report',media:'Gallery',pin:'Map pin',network:'Network'};
+import {neighborsFor,availableTargets,relationshipEdges,networkLinkEndpoints,organizationIds,pinConnectionAllowed,isPersonMarker} from '../lib/network-graph.mjs';
+const kinds={folder:'Directory',report:'Report',media:'Gallery',pin:'Marker',network:'Network'};
 const blank={name:'',description:'',source_url:'',kind:'organization',parent_id:'',published:true,attest:false};
 const key=x=>x.kind+':'+x.id;
 const nodeType=x=>x.person?'Person':x.organization?'Organization':kinds[x.kind];
-const canConnect=(from,to,nodes)=>{const [sk,si]=from.split(':'),[tk,ti]=to.split(':');return !!networkLinkEndpoints(sk,si,tk,ti)&&pinConnectionAllowed(sk,si,tk,ti,new Set(nodes.filter(x=>x.incidentOrganization).map(x=>x.id)))};
+const canConnect=(from,to,nodes)=>{const [sk,si]=from.split(':'),[tk,ti]=to.split(':');return !!networkLinkEndpoints(sk,si,tk,ti)&&pinConnectionAllowed(sk,si,tk,ti,new Set(nodes.filter(x=>x.incidentOrganization).map(x=>x.id)),new Set(nodes.filter(x=>x.person).map(x=>x.id)),new Set(nodes.filter(x=>x.personMarker).map(x=>x.id)))};
 function SearchRecords({items,value,onSelect,placeholder='Search records',exclude}){
  const [query,setQuery]=useState('');const visible=items.filter(x=>key(x)!==exclude&&(x.title+' '+(x.person?'person people':nodeType(x))).toLowerCase().includes(query.toLowerCase()));
  return <div className="record-picker"><input aria-label={placeholder} placeholder={placeholder} value={query} onChange={e=>setQuery(e.target.value)}/><div className="record-picker-results">{visible.map(x=><button type="button" key={key(x)} className={'record-choice '+(key(x)===value?'selected':'')} onClick={()=>onSelect(key(x))}><span>{x.title}</span><small>{nodeType(x)}{x.draft?' · Draft':''}</small></button>)}{!visible.length&&<p>No matches.</p>}</div></div>
@@ -38,8 +38,8 @@ export function DirectoryThumbnail({entry,media,busy,request,perform,kind="folde
   await request(endpoint,'POST',{id:entry.id,preview_media_id:u.id,attest:true});onSaved?.(u.id);
   setFile(null);setInputKey(x=>x+1);setValue(u.id);
  },'Thumbnail uploaded.')};
- const uploadControls=<div className="network-tabs"><input aria-label="Thumbnail image" key={inputKey} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e=>setFile(e.target.files[0]||null)}/><button className="outline" type="button" disabled={busy||!file} onClick={upload}>Upload & save</button></div>;
- return <>{kind==='pin'&&<section className="pin-thumbnail-form"><h3>Marker Thumbnail</h3><label>Upload Thumbnail</label>{uploadControls}</section>}<section className="directory-thumbnail-editor">
+ const uploadControls=<div className="thumbnail-upload-row"><input aria-label="Thumbnail image" key={inputKey} type="file" accept="image/jpeg,image/png,image/webp" disabled={busy} onChange={e=>setFile(e.target.files[0]||null)}/><button className="outline" type="button" disabled={busy||!file} onClick={upload}>Upload & save</button></div>;
+ return <section className="thumbnail-controls"><div className="thumbnail-upload"><h3>{kind==='pin'?'Marker Thumbnail':'Thumbnail'}</h3><label>Upload Thumbnail</label>{uploadControls}</div><div className="directory-thumbnail-editor">
   <span className="directory-thumbnail-sample">{selected?<PreviewMedia item={selected} compact/>:<span aria-hidden="true">▧</span>}</span>
   <label className="directory-thumbnail-field">{kind==='pin'?'Choose existing media':label}<select value={value||''} disabled={busy} onChange={e=>setValue(e.target.value||null)}>
    <option value="">No thumbnail</option>
@@ -47,18 +47,18 @@ export function DirectoryThumbnail({entry,media,busy,request,perform,kind="folde
    {options.map(m=><option key={m.id} value={m.id}>{m.title}{m.scope==='library'&&!m.published?' · Library':''}</option>)}
   </select></label>
   {changed&&<button className="outline directory-thumbnail-save" type="button" disabled={busy||!valid} onClick={save}>Save thumbnail</button>}
- </section>{kind!=='pin'&&<details className="directory-upload"><summary>Upload thumbnail</summary>{uploadControls}</details>}</>;
+ </div></section>;
 }
 export function DirectoryConnections({entry,nodes,edges,request,perform,busy,onOpen,kind="folder"}){
  const root=kind+':'+entry.id,[target,setTarget]=useState(''),[relationship,setRelationship]=useState(''),[source,setSource]=useState('');
  const known=new Map(nodes.map(x=>[key(x),x])),direct=neighborsFor(edges,root).filter(e=>known.has(e.other));
  const allowed=new Set(availableTargets(nodes.map(key),edges,root).filter(k=>canConnect(root,k,nodes)));
  const save=()=>perform(async()=>{const [target_kind,target_id]=target.split(':');await request('/api/admin/network-links','POST',{network_id:null,source_kind:kind,source_id:entry.id,target_kind,target_id,relationship,source_url:source});setTarget('');setRelationship('');setSource('')},'Connection Saved.');
- return <section className="connected-admin"><h3>Connected With</h3>{direct.map((e,i)=>{const item=known.get(e.other);return <div className="admin-row" key={e.id||e.other+':'+i}><div><button type="button" className="connection-title" onClick={()=>onOpen(e.other)}>{item.title} ↗</button><small>{nodeType(item)} · {e.relationship||'Connected'}</small></div>{!e.implicit&&<button type="button" className="plain" disabled={busy} onClick={()=>perform(()=>request('/api/admin/network-links','DELETE',{id:e.id}))}>Remove</button>}</div>})}{!direct.length&&<p>No connections yet.</p>}<details><summary>Add connection</summary><SearchRecords items={nodes.filter(x=>allowed.has(key(x)))} value={target} onSelect={setTarget} placeholder={kind==='pin'?'Find a network, organization, report or media':'Find a network, person, organization, report or media'}/><div className="connection-fields"><label>Relationship (optional)<input maxLength={180} value={relationship} onChange={e=>setRelationship(e.target.value)}/></label><label>Source URL (optional)<input type="url" value={source} onChange={e=>setSource(e.target.value)}/></label></div><button type="button" className="primary" disabled={busy||!allowed.has(target)} onClick={save}>Connect selected</button></details></section>
+ return <section className="connected-admin"><h3>Connected With</h3>{kind==='folder'&&entry.kind==='public-role'&&<small className="marker-connection-note">Only approximate-area incident markers can be linked to People. Set “Incident area” in the Map editor.</small>}{direct.map((e,i)=>{const item=known.get(e.other);return <div className="admin-row" key={e.id||e.other+':'+i}><div><button type="button" className="connection-title" onClick={()=>onOpen(e.other)}>{item.title} ↗</button><small>{nodeType(item)} · {e.relationship||'Connected'}</small></div>{!e.implicit&&<button type="button" className="plain" disabled={busy} onClick={()=>perform(()=>request('/api/admin/network-links','DELETE',{id:e.id}))}>Remove</button>}</div>})}{!direct.length&&<p>No connections yet.</p>}<details><summary>Add connection</summary><SearchRecords items={nodes.filter(x=>allowed.has(key(x)))} value={target} onSelect={setTarget} placeholder={kind==='pin'?'Find a network, person, organization, report or media':'Find a network, person, organization, report, media or marker'}/><div className="connection-fields"><label>Relationship (optional)<input maxLength={180} value={relationship} onChange={e=>setRelationship(e.target.value)}/></label><label>Source URL (optional)<input type="url" value={source} onChange={e=>setSource(e.target.value)}/></label></div><button type="button" className="primary" disabled={busy||!allowed.has(target)} onClick={save}>Connect selected</button></details></section>
 }
 export function relationshipNodes(workspace,reports,media){
  const orgs=organizationIds(workspace.folders);
- return [...workspace.networks.map(x=>({kind:'network',id:x.id,title:x.name})),...workspace.folders.map(x=>({kind:'folder',id:x.id,title:x.name,person:x.kind==='public-role',organization:x.kind==='organization',incidentOrganization:orgs.has(x.id),draft:!x.published})),...reports.map(x=>({kind:'report',id:x.id,title:x.title,draft:!x.published})),...media.filter(x=>x.ready&&x.scope!=='thumbnail').map(x=>({kind:'media',id:x.id,title:x.title,draft:!x.published})),...(workspace.pins||[]).map(x=>({kind:'pin',id:x.id,title:x.name||'Map pin'}))];
+ return [...workspace.networks.map(x=>({kind:'network',id:x.id,title:x.name})),...workspace.folders.map(x=>({kind:'folder',id:x.id,title:x.name,person:x.kind==='public-role',organization:x.kind==='organization',incidentOrganization:orgs.has(x.id),draft:!x.published})),...reports.map(x=>({kind:'report',id:x.id,title:x.title,draft:!x.published})),...media.filter(x=>x.ready&&x.scope!=='thumbnail').map(x=>({kind:'media',id:x.id,title:x.title,draft:!x.published})),...(workspace.pins||[]).map(x=>({kind:'pin',id:x.id,title:x.name||'Marker',personMarker:isPersonMarker(x)}))];
 }
 export default function ArchiveEditor({workspace,reports,media,request,perform,busy,mode='network',initialId='',onOpenRecord}){
  const [id,setId]=useState(initialId),[entry,setEntry]=useState(null),[query,setQuery]=useState(''),[from,setFrom]=useState(''),[target,setTarget]=useState(''),[relationship,setRelationship]=useState(''),[source,setSource]=useState(''),[newPerson,setNewPerson]=useState(null),[entryMode,setEntryMode]=useState(mode);
@@ -68,7 +68,7 @@ export default function ArchiveEditor({workspace,reports,media,request,perform,b
  const links=directory?(workspace.folderLinks||[]).filter(x=>x.folder_id===id):(workspace.networkLinks||[]);
  const known=new Set(nodes.map(key)),graphLinks=relationshipEdges(workspace.networkLinks,reports,workspace.pins).filter(e=>known.has(e.source)&&known.has(e.target));
  const activeNode=known.has(from)?from:root,rawDirect=directory?[]:neighborsFor(graphLinks,activeNode),direct=rawDirect.filter(e=>!e.implicit||!rawDirect.some(x=>!x.implicit&&x.other===e.other));
- const eligible=directory?nodes.filter(x=>!['folder','network'].includes(x.kind)&&(x.kind!=='pin'||organizationIds(workspace.folders).has(active?.id))):nodes.filter(x=>canConnect(activeNode,key(x),nodes));
+ const eligible=directory?nodes.filter(x=>!['folder','network'].includes(x.kind)&&(x.kind!=='pin'||canConnect('folder:'+active?.id,key(x),nodes))):nodes.filter(x=>canConnect(activeNode,key(x),nodes));
  const allowed=new Set(directory?eligible.map(key).filter(k=>!links.some(x=>x.target_kind+':'+x.target_id===k)):availableTargets(eligible.map(key),graphLinks,activeNode));const available=eligible.filter(x=>allowed.has(key(x)));
  const selectNode=k=>{setFrom(k);setTarget('');setRelationship('');setSource('');setNewPerson(null)};
  const open=k=>{const [kind,recordId]=k.split(':');if(directory&&kind==='folder'){choose(recordId);return}if(kind==='network'&&recordId===id){selectNode(root);return}onOpenRecord?.(kind,recordId)};

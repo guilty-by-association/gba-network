@@ -50,6 +50,7 @@ export default function PinMap({pins=[],editor=false,active=false,draft=null,sel
   const icon=(selected=false)=>L.divIcon({className:selected?'standalone-pin standalone-pin-selected':'standalone-pin',html:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 32" width="20" height="27" aria-hidden="true"><path d="M12 1.5C6 1.5 1.5 6.2 1.5 12c0 7.1 7.3 14.7 10.5 18.3C15.2 26.7 22.5 19.1 22.5 12 22.5 6.2 18 1.5 12 1.5Z" fill="#fff" stroke="#171717" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="11.8" r="3.5" fill="#171717"/></svg>',iconSize:[20,27],iconAnchor:[10,26]});
   const previewBody=(p,full=false)=>{
    const body=document.createElement('div');body.className='gba-pin-popup';
+   if(p.area_marker){const area=document.createElement('small');area.className='pin-label';area.textContent='Approximate incident area';body.append(area)}
    if(p.label){const label=document.createElement('small');label.className='pin-label';label.textContent=p.label;body.append(label)}
    const title=document.createElement('strong');title.textContent=p.name||'Map Pin';body.append(title);
    const chosen=resolvePreview({...p,kind:'pin'},gallery,reports),url=previewUrl(chosen);

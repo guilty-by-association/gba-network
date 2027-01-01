@@ -8,7 +8,7 @@ import {validOrigin} from '../../../lib/origin.mjs';
 import {tickerSettings} from '../../../lib/ticker.mjs';
 import {inlineMediaIds} from '../../../lib/document-blocks.mjs';
 import {lookupIncident} from '../../../lib/geocoding.mjs';
-import {networkLinkEndpoints,organizationIds,pinConnectionAllowed} from '../../../lib/network-graph.mjs';
+import {networkLinkEndpoints,organizationIds,pinConnectionAllowed,isPersonMarker,generalizeIncidentPoint,incidentAreaTextAllowed} from '../../../lib/network-graph.mjs';
 import {adminClient,hash,makeToken,usernameOf,alias,clean,validSource,prohibited,must} from '../../../lib/backend';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
@@ -21,6 +21,9 @@ const bucket='gba-library';
 const mediaTypes=['image/jpeg','image/png','image/webp','video/mp4','video/webm','audio/mpeg','audio/wav','audio/x-wav','audio/ogg','audio/mp4','audio/webm'];
 const mediaSelect='id,title,caption,mime,ready,published,created_at,scope,published_at';
 const mediaUrl=id=>'/api/media/'+id;
+const markerLinkSelect='id,name,description,latitude,longitude,area_marker,report_id,gba_pin_labels(name)';
+const peopleIds=folders=>new Set(folders.filter(f=>f.kind==='public-role').map(f=>f.id));
+const eligibleAreaIds=pins=>new Set(pins.filter(x=>isPersonMarker(x)&&!prohibited(x.name+' '+x.description)).map(x=>x.id));
 const archiveTables={folder:'gba_folders',report:'gba_reports',media:'gba_media',pin:'gba_map_pins',network:'gba_networks'};
 async function exists(db,kind,id){return validId(id)&&archiveTables[kind]&&!!await must(db.from(archiveTables[kind]).select('id').eq('id',id).maybeSingle())}
 function visibleFolders(rows){const all=new Map(rows.map(x=>[x.id,x]));return rows.filter(x=>{const seen=new Set();while(x){if(!x.published||seen.has(x.id))return false;seen.add(x.id);if(!x.parent_id)return true;x=all.get(x.parent_id)}return false})}
@@ -55,7 +58,7 @@ async function run(req,{params}){
  if(method!=='GET'){const origin=req.headers.get('origin');if(!validOrigin(origin,req.headers.get('sec-fetch-site'),req.nextUrl.origin))return response({error:'Invalid origin.'},403);if(!req.headers.get('content-type')?.includes('application/json'))return response({error:'JSON required.'},415)}
  if(path==='session'&&method==='GET'){const p=await person(req,db);return response({signedIn:!!p,username:p?.username,notificationScope:p?hash("notice:"+p.id):null,notificationStart:p?.created_at||null,passwordResetRequired:!!p?.password_reset_required,nextUsernameChange:nextUsernameChange(p?.username_changed_at),admin:!!p?.admin,online:true,emailSignup:process.env.GBA_EMAIL_SIGNUP_ENABLED==='true'})}
  if(path==='map-pins'&&method==='GET'){
- const pins=await must(db.from('gba_map_pins').select('id,latitude,longitude,label_id,gba_pin_labels(name),name,description,report_id,preview_media_id,updated_at,gba_reports(title,published)').order('updated_at',{ascending:true}).limit(5000));
+ const pins=await must(db.from('gba_map_pins').select('id,latitude,longitude,area_marker,label_id,gba_pin_labels(name),name,description,report_id,preview_media_id,updated_at,gba_reports(title,published)').order('updated_at',{ascending:true}).limit(5000));
  const visiblePins=pins.filter(x=>!x.report_id||x.gba_reports?.published);
  const publicMedia=await must(db.from('gba_media').select('id').eq('ready',true).eq('published',true).neq('scope','thumbnail'));const mediaIds=new Set(publicMedia.map(x=>x.id));
  const thumbIds=[...new Set(visiblePins.map(x=>x.preview_media_id).filter(Boolean))];
@@ -87,9 +90,10 @@ async function run(req,{params}){
  const publicMedia=await must(db.from('gba_media').select('id').eq('ready',true).eq('published',true).neq('scope','thumbnail'));const mediaIds=new Set(publicMedia.map(x=>x.id));
  const thumbIds=[...new Set(folders.filter(f=>thumbnailKinds.includes(f.kind)&&f.preview_media_id).map(f=>f.preview_media_id))];
  const thumbs=new Map((thumbIds.length?await must(db.from('gba_media').select('id,mime,scope').eq('ready',true).in('id',thumbIds)):[]).filter(thumbnailScope).map(x=>[x.id,x]));
- const publicPins=await must(db.from('gba_map_pins').select('id,report_id'));const pinIds=new Set(publicPins.filter(x=>!x.report_id||reportIds.has(x.report_id)).map(x=>x.id));
+ const publicPins=await must(db.from('gba_map_pins').select(markerLinkSelect));const pinIds=new Set(publicPins.filter(x=>!x.report_id||reportIds.has(x.report_id)).map(x=>x.id));
+ const people=peopleIds(folders),areaPins=eligibleAreaIds(publicPins);
  const visible=(kind,id)=>kind==='folder'?folderIds.has(id):kind==='report'?reportIds.has(id):kind==='media'?mediaIds.has(id):kind==='pin'?pinIds.has(id):kind==='network'?networks.some(n=>n.id===id):false;
- return response({reports:publicReports,folders:folders.map(x=>({...publicThumbnail(x,thumbs,mediaIds),source_url:validSource(x.source_url)})),networks:networks.map(x=>({...publicPreview(x,mediaIds),source_url:validSource(x.source_url)})),announcements:announcements.map(x=>publicPreview(x,mediaIds)),folderLinks:folderLinks.filter(x=>folderIds.has(x.folder_id)&&(x.target_kind!=='pin'||organizations.has(x.folder_id))&&visible(x.target_kind,x.target_id)),networkLinks:networkLinks.filter(x=>visible(x.source_kind,x.source_id)&&visible(x.target_kind,x.target_id)&&pinConnectionAllowed(x.source_kind,x.source_id,x.target_kind,x.target_id,organizations)).map(x=>({...x,source_url:validSource(x.source_url)}))})}
+ return response({reports:publicReports,folders:folders.map(x=>({...publicThumbnail(x,thumbs,mediaIds),source_url:validSource(x.source_url)})),networks:networks.map(x=>({...publicPreview(x,mediaIds),source_url:validSource(x.source_url)})),announcements:announcements.map(x=>publicPreview(x,mediaIds)),folderLinks:folderLinks.filter(x=>folderIds.has(x.folder_id)&&(x.target_kind!=='pin'||pinConnectionAllowed('folder',x.folder_id,'pin',x.target_id,organizations,people,areaPins))&&visible(x.target_kind,x.target_id)),networkLinks:networkLinks.filter(x=>visible(x.source_kind,x.source_id)&&visible(x.target_kind,x.target_id)&&pinConnectionAllowed(x.source_kind,x.source_id,x.target_kind,x.target_id,organizations,people,areaPins)).map(x=>({...x,source_url:validSource(x.source_url)}))})}
  if(path==='redactions'&&method==='POST'){
   const ip=req.headers.get('x-vercel-forwarded-for')||req.headers.get('x-forwarded-for')?.split(',')[0]||'unknown';
   if(!await limit(db,'redact:'+ip,8))return response({error:'Too many requests.'},429);
@@ -214,7 +218,7 @@ async function run(req,{params}){
   if(!p.admin)return forbidden();
   if(method!=='GET'&&!await limit(db,'admin-write:'+p.id,150))return response({error:'Too many changes. Try again later.'},429);
   if(path==='admin/map-pins'&&method==='GET'){
-   const [pins,labels]=await Promise.all([must(db.from('gba_map_pins').select('id,latitude,longitude,label_id,gba_pin_labels(name),name,description,report_id,preview_media_id').order('updated_at',{ascending:true}).limit(5000)),must(db.from('gba_pin_labels').select('id,name').order('name'))]);return response({pins:pins.map(({gba_pin_labels,...x})=>({...x,label:gba_pin_labels?.name||''})),labels})
+   const [pins,labels]=await Promise.all([must(db.from('gba_map_pins').select('id,latitude,longitude,area_marker,label_id,gba_pin_labels(name),name,description,report_id,preview_media_id').order('updated_at',{ascending:true}).limit(5000)),must(db.from('gba_pin_labels').select('id,name').order('name'))]);return response({pins:pins.map(({gba_pin_labels,...x})=>({...x,label:gba_pin_labels?.name||''})),labels})
   }
   if(path==='admin/pin-labels'&&method==='POST'){
    const v=await readJson(req),name=clean(v.name,100);
@@ -236,7 +240,10 @@ async function run(req,{params}){
    if(v.attest!==true)return response({error:'Confirm editorial standards.'},400);
    if(prohibited(name)||/\b\d{3}-\d{2}-\d{4}\b/.test(description))return response({error:'Remove private identifiers from the marker text.'},400);
    if(v.report_id&&(!validId(v.report_id)||!await must(db.from('gba_reports').select('id').eq('id',v.report_id).maybeSingle())))return response({error:'Report not found.'},400);
-   const pin={label_id,name,description,report_id:v.report_id||null,latitude:Number(v.latitude.toFixed(6)),longitude:Number(v.longitude.toFixed(6)),updated_at:time()};
+   const area_marker=v.area_marker===true;
+   if(area_marker&&(!incidentAreaTextAllowed(name,description,pinLabel?.name||'')||prohibited(name+' '+description)))return response({error:'Incident areas cannot contain private identifiers, personal locations or precise addresses.'},400);
+   const point=area_marker?generalizeIncidentPoint(v.latitude,v.longitude):{latitude:Number(v.latitude.toFixed(6)),longitude:Number(v.longitude.toFixed(6))};
+   const pin={label_id,name,description,report_id:v.report_id||null,...point,area_marker,updated_at:time()};
    if(Object.hasOwn(v,'preview_media_id')){
     const id=v.preview_media_id;
     if(id!==null){if(!pinThumbnailTextAllowed(name,description,pinLabel?.name||'')||prohibited(name+' '+description))return response({error:'Thumbnails are for public incident records without personal locations or private identifiers.'},400);if(!validId(id)||v.preview_attest!==true)return response({error:'Confirm public thumbnail display.'},400);
@@ -309,8 +316,8 @@ async function run(req,{params}){
     must(db.from('gba_folders').select('*').order('name')),must(db.from('gba_networks').select('*').order('name')),
     must(db.from('gba_announcements').select('*').order('updated_at',{ascending:false})),
     must(db.from('gba_profiles').select('id,username,created_at,banned,password_reset_requested_at,password_reset_required').order('created_at',{ascending:false}).limit(500)),
-    must(db.from('gba_redactions').select('*').order('created_at',{ascending:false}).limit(200)),must(db.from('gba_folder_links').select('*')),must(db.from('gba_network_links').select('*')),must(db.from('gba_map_pins').select('id,name,report_id'))
-   ]);return response({folders,networks,announcements,members:members.map(m=>({...m,admin:m.id===p.id})),redactions,folderLinks,networkLinks,pins})
+    must(db.from('gba_redactions').select('*').order('created_at',{ascending:false}).limit(200)),must(db.from('gba_folder_links').select('*')),must(db.from('gba_network_links').select('*')),must(db.from('gba_map_pins').select(markerLinkSelect))
+   ]);return response({folders,networks,announcements,members:members.map(m=>({...m,admin:m.id===p.id})),redactions,folderLinks,networkLinks,pins:pins.map(({gba_pin_labels,...x})=>({...x,label:gba_pin_labels?.name||''}))})
   }
   if(['admin/directory-thumbnail','admin/pin-thumbnail'].includes(path)&&method==='POST'){
    const isPin=path==='admin/pin-thumbnail';
@@ -348,7 +355,7 @@ async function run(req,{params}){
        if(v.source_url&&!data.source_url)return response({error:'Use a valid HTTPS source URL or leave it blank.'},400);
        if(data.kind==='public-role'&&v.attest!==true)return response({error:'Public professional role folders require editorial confirmation.'},400);
        if(data.parent_id){let next=data.parent_id;const seen=new Set(v.id?[v.id]:[]);while(next){if(seen.has(next)||!validId(next))return response({error:'Invalid folder hierarchy.'},400);seen.add(next);const parent=await must(db.from('gba_folders').select('parent_id').eq('id',next).maybeSingle());if(!parent)return response({error:'Parent not found.'},400);next=parent.parent_id}}
-       if(data.kind!=='organization'&&v.id){const pinLinks=await must(db.from('gba_folder_links').select('id').eq('folder_id',v.id).eq('target_kind','pin').limit(1));if(pinLinks.length)return response({error:'Remove incident map links before changing folder type.'},400)}
+       if(!['organization','public-role'].includes(data.kind)&&v.id){const pinLinks=await must(db.from('gba_folder_links').select('id').eq('folder_id',v.id).eq('target_kind','pin').limit(1));if(pinLinks.length)return response({error:'Remove incident map links before changing folder type.'},400)}
       }
     }
     if(Object.hasOwn(v,'preview_media_id')){if(!await validPreview(db,v.preview_media_id))return response({error:'Choose published Gallery media.'},400);data.preview_media_id=v.preview_media_id||null}
@@ -359,7 +366,11 @@ async function run(req,{params}){
    const v=await readJson(req);if(method==='DELETE'){if(!validId(v.id))return response({error:'Invalid link.'},400);await must(db.from('gba_folder_links').delete().eq('id',v.id));return response({ok:true})}
    if(!validId(v.folder_id)||!['report','media','pin'].includes(v.target_kind)||!await exists(db,v.target_kind,v.target_id))return response({error:'Select existing records.'},400);
    let f=await must(db.from('gba_folders').select('id,kind,parent_id').eq('id',v.folder_id).maybeSingle());if(!f)return response({error:'Folder not found.'},404);
-   if(v.target_kind==='pin'){while(f){if(f.kind!=='organization')return response({error:'Map pins can be linked only to organization-level incident collections.'},400);f=f.parent_id?await must(db.from('gba_folders').select('id,kind,parent_id').eq('id',f.parent_id).maybeSingle()):null}}
+   if(v.target_kind==='pin'){
+    const folders=await must(db.from('gba_folders').select('id,kind,parent_id'));
+    const marker=await must(db.from('gba_map_pins').select(markerLinkSelect).eq('id',v.target_id).maybeSingle());
+    if(!pinConnectionAllowed('folder',v.folder_id,'pin',v.target_id,organizationIds(folders),peopleIds(folders),eligibleAreaIds(marker?[marker]:[])))return response({error:'People can connect only to incident area markers.'},400);
+   }
    const label=clean(v.label,180);if(prohibited(label))return response({error:'Remove private identifiers.'},400);
    await must(db.from('gba_folder_links').upsert({folder_id:v.folder_id,target_kind:v.target_kind,target_id:v.target_id,label},{onConflict:'folder_id,target_kind,target_id'}));return response({ok:true})
   }
@@ -373,7 +384,9 @@ async function run(req,{params}){
    const {source_kind,source_id,target_kind,target_id}=endpoints;
    if(source_kind==='pin'||target_kind==='pin'){
     const folders=await must(db.from('gba_folders').select('id,kind,parent_id'));
-    if(!pinConnectionAllowed(source_kind,source_id,target_kind,target_id,organizationIds(folders)))return response({error:'Select an organization-level incident record.'},400);
+    const markerId=source_kind==='pin'?source_id:target_id;
+    const marker=await must(db.from('gba_map_pins').select(markerLinkSelect).eq('id',markerId).maybeSingle());
+    if(!pinConnectionAllowed(source_kind,source_id,target_kind,target_id,organizationIds(folders),peopleIds(folders),eligibleAreaIds(marker?[marker]:[])))return response({error:'People can connect only to incident area markers.'},400);
    }
    const forward=await must(db.from('gba_network_links').select('id').eq('source_kind',source_kind).eq('source_id',source_id).eq('target_kind',target_kind).eq('target_id',target_id).limit(1));
    const reverse=await must(db.from('gba_network_links').select('id').eq('source_kind',target_kind).eq('source_id',target_id).eq('target_kind',source_kind).eq('target_id',source_id).limit(1));

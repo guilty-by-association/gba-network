@@ -553,3 +553,16 @@ button:not(.primary):not(.boot-ready):not(.brand):hover{background-color:#000;co
 .pin-thumbnail-upload label{flex:1 1 220px;min-width:0}
 .pin-thumbnail-upload input[type=file]{width:100%;min-width:0}
 .pin-thumbnail-upload .record-thumbnail{object-fit:cover}
+
+/* Keep thumbnail controls on independent rows, clear of Connected With. */
+.thumbnail-controls{display:grid;gap:16px;min-width:0;padding:16px 0 20px;border-bottom:1px solid #444;margin-bottom:20px}
+.thumbnail-upload{display:grid;gap:8px;min-width:0}
+.thumbnail-controls .thumbnail-upload h3{margin:0}
+.thumbnail-upload-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-width:0}
+.thumbnail-upload-row input[type=file]{flex:1 1 240px;min-width:0;width:100%;max-width:100%;box-sizing:border-box}
+.thumbnail-upload-row button{flex:0 0 auto;white-space:nowrap;min-height:42px}
+.thumbnail-controls .directory-thumbnail-editor{border:0;padding:0;gap:12px}
+.thumbnail-controls .directory-thumbnail-field{max-width:none;flex:1 1 220px;width:100%}
+.thumbnail-controls .directory-thumbnail-save{margin-left:0}
+.marker-connection-note{display:block;margin:0 0 12px;color:#b8b8b8}
+@media(max-width:520px){.thumbnail-upload-row button{width:100%}.thumbnail-controls .directory-thumbnail-save{width:100%}}
