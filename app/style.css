@@ -566,3 +566,6 @@ button:not(.primary):not(.boot-ready):not(.brand):hover{background-color:#000;co
 .thumbnail-controls .directory-thumbnail-save{margin-left:0}
 .marker-connection-note{display:block;margin:0 0 12px;color:#b8b8b8}
 @media(max-width:520px){.thumbnail-upload-row button{width:100%}.thumbnail-controls .directory-thumbnail-save{width:100%}}
+
+.member-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;justify-content:flex-end;min-width:0}
+@media(max-width:640px){.member-actions{justify-content:flex-start;width:100%}}
