@@ -441,9 +441,10 @@ async function run(req,{params}){
    await must(db.from('gba_network_links').upsert({...endpoints,relationship,source_url},{onConflict:'network_id,source_kind,source_id,target_kind,target_id'}));return response({ok:true})
   }
   if(path==='admin/place-search'&&method==='POST'){
+   if(!p.admin)return forbidden();
    const v=await readJson(req),q=clean(v.query,180),key=process.env.MAPTILER_SERVER_KEY;
    if(!key)return response({error:'MapTiler API key missing. Add MAPTILER_SERVER_KEY in Vercel, then redeploy.'},503);
-   if(!q||q.length<3)return response({error:'Enter a public incident address or coordinates.'},400);
+   if(!q||q.length<3)return response({error:'Enter an address, street, or place.'},400);
    if(!await limit(db,'place:'+p.id,20))return response({error:'Search limit reached.'},429);
    try{return response(await lookupIncident(q,key))}catch(e){return response({error:e.status?e.message:'Address search unavailable.'},e.status||502)}
   }
