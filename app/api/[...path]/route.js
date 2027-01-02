@@ -9,6 +9,7 @@ import {validOrigin} from '../../../lib/origin.mjs';
 import {tickerSettings} from '../../../lib/ticker.mjs';
 import {inlineMediaIds} from '../../../lib/document-blocks.mjs';
 import {lookupIncident} from '../../../lib/geocoding.mjs';
+import {groupMarkerColors,validMarkerColor,markerColor} from '../../../lib/group-marker-colors.mjs';
 import {networkLinkEndpoints,organizationIds,pinConnectionAllowed,isPersonMarkerConnection,generalizeIncidentPoint,incidentAreaTextAllowed} from '../../../lib/network-graph.mjs';
 import {adminClient,hash,makeToken,usernameOf,alias,clean,validSource,prohibited,must} from '../../../lib/backend';
 export const runtime='nodejs';
@@ -50,6 +51,15 @@ async function person(req,db){
  const profile=await must(db.from('gba_profiles').select('id,username,banned,username_changed_at,password_reset_required,created_at,moderator').eq('id',session.user_id).maybeSingle());if(!profile||profile.banned)return null;
  const admin=await must(db.from('gba_admin').select('user_id').eq('slot',1).maybeSingle());const role=accountRole(profile,admin?.user_id);return {...profile,ownerId:admin?.user_id,role,admin:role==='admin',moderator:role==='moderator',staff:isStaff(role)};
 }
+async function pinColors(db,pins){
+ const [folders,networks,folderLinks,networkLinks]=await Promise.all([
+  must(db.from('gba_folders').select('id,name,kind,parent_id,published,marker_color')),
+  must(db.from('gba_networks').select('id,name,marker_color')),
+  must(db.from('gba_folder_links').select('folder_id,target_kind,target_id').eq('target_kind','pin')),
+  must(db.from('gba_network_links').select('source_kind,source_id,target_kind,target_id').or('source_kind.eq.pin,target_kind.eq.pin'))
+ ]);
+ return groupMarkerColors(pins,visibleFolders(folders),networks,folderLinks,networkLinks);
+}
 async function limit(db,key,max){return await must(db.rpc('gba_rate_limit',{p_bucket:hash(key),p_max:max}))}
 async function validPreview(db,id){return id==null||id===''||(validId(id)&&!!await must(db.from('gba_media').select('id').eq('id',id).eq('ready',true).eq('published',true).maybeSingle()))}
 const publicPreview=(x,ids)=>({...x,preview_media_id:ids.has(x.preview_media_id)?x.preview_media_id:null});
@@ -74,10 +84,11 @@ async function run(req,{params}){
  if(path==='map-pins'&&method==='GET'){
  const pins=await must(db.from('gba_map_pins').select('id,latitude,longitude,area_marker,label_id,gba_pin_labels(name),name,description,report_id,preview_media_id,updated_at,gba_reports(title,published),gba_media(marker_image_review)').order('updated_at',{ascending:true}).limit(5000));
  const visiblePins=pins.filter(x=>!x.report_id||x.gba_reports?.published).map(x=>publicPinThumbnailRecord(x,thumbnailCanPublish(x)));
+ const colors=await pinColors(db,visiblePins);
  const publicMedia=await must(db.from('gba_media').select('id').eq('ready',true).eq('published',true).neq('scope','thumbnail'));const mediaIds=new Set(publicMedia.map(x=>x.id));
  const thumbIds=[...new Set(visiblePins.map(x=>x.preview_media_id).filter(Boolean))];
  const thumbs=new Map((thumbIds.length?await must(db.from('gba_media').select('id,mime,scope').eq('ready',true).in('id',thumbIds)):[]).filter(thumbnailScope).map(x=>[x.id,x]));
- return response({pins:visiblePins.map(({gba_reports,gba_pin_labels,gba_media,...x})=>({...publicThumbnail(x,thumbs,mediaIds,'pin'),label:gba_pin_labels?.name||'',report_title:gba_reports?.title||''}))})
+ return response({pins:visiblePins.map(({gba_reports,gba_pin_labels,gba_media,...x})=>({...publicThumbnail(x,thumbs,mediaIds,'pin'),label:gba_pin_labels?.name||'',report_title:gba_reports?.title||'',marker_color:colors.get(x.id)}))})
  }
  if(path==='gallery'&&method==='GET'){
  const items=await must(db.from('gba_media').select(mediaSelect).eq('ready',true).eq('published',true).neq('scope','thumbnail').order('created_at',{ascending:false}));
@@ -249,7 +260,7 @@ async function run(req,{params}){
    return response({documentation});
   }
   if(path==='admin/map-pins'&&method==='GET'){
-   const [pins,labels]=await Promise.all([must(db.from('gba_map_pins').select('id,latitude,longitude,area_marker,label_id,gba_pin_labels(name),name,description,report_id,preview_media_id,gba_media(mime,marker_image_review)').order('updated_at',{ascending:true}).limit(5000)),must(db.from('gba_pin_labels').select('id,name').order('name'))]);return response({pins:pins.map(({gba_pin_labels,gba_media,...x})=>({...x,label:gba_pin_labels?.name||'',thumbnail_public_eligible:thumbnailCanPublish({...x,gba_pin_labels,gba_media}),thumbnail_review:gba_media?.marker_image_review||'unreviewed',thumbnail_mime:gba_media?.mime||''})),labels})
+   const [pins,labels]=await Promise.all([must(db.from('gba_map_pins').select('id,latitude,longitude,area_marker,label_id,gba_pin_labels(name),name,description,report_id,preview_media_id,gba_media(mime,marker_image_review)').order('updated_at',{ascending:true}).limit(5000)),must(db.from('gba_pin_labels').select('id,name').order('name'))]);const colors=await pinColors(db,pins);return response({pins:pins.map(({gba_pin_labels,gba_media,...x})=>({...x,marker_color:colors.get(x.id),label:gba_pin_labels?.name||'',thumbnail_public_eligible:thumbnailCanPublish({...x,gba_pin_labels,gba_media}),thumbnail_review:gba_media?.marker_image_review||'unreviewed',thumbnail_mime:gba_media?.mime||''})),labels})
   }
   if(path==='admin/pin-labels'&&method==='POST'){
    const v=await readJson(req),name=clean(v.name,100);
@@ -330,7 +341,7 @@ async function run(req,{params}){
   if(path==='admin/submissions'&&method==='GET'){return response({submissions:await must(db.from('gba_submissions').select('id,subject,source_url,context,created_at,status').order('created_at',{ascending:false}).limit(200))})}
   if(path==='admin/reports'&&method==='POST'){
    const v=await readJson(req),title=clean(v.title,180),summary=clean(v.summary,500),body=clean(v.body,100000),source_url=validSource(v.source_url),status=v.status;
-   if(!title||!body||(v.source_url&&!source_url)||!['Verified','Under review','Unverified'].includes(status)||v.attest!==true||prohibited(title+' '+summary+' '+body))return response({error:'A report title, body, evidence status and editorial confirmation are required. Any provided URL must be HTTPS. Remove private identifiers.'},400);
+   if(!title||!body||(v.source_url&&!source_url)||!['Verified','Under review','Unverified'].includes(status)||(v.published===true&&v.attest!==true)||prohibited(title+' '+summary+' '+body))return response({error:'A title, body and evidence status are required. Confirm editorial standards before publishing. Any provided URL must be HTTPS. Remove private identifiers.'},400);
    const tags=Array.isArray(v.tags)?[...new Set(v.tags.map(t=>clean(t,40)).filter(Boolean))].slice(0,12):[];
    const region=typeof v.region==='string'&&Object.hasOwn(regions,v.region)?v.region:'';
    const references_extra=Array.isArray(v.references_extra)?v.references_extra.slice(0,12).map(x=>({label:clean(x?.label,120),url:validSource(x?.url),kind:['Photo','Video','Document','Source'].includes(x?.kind)?x.kind:'Source'})).filter(x=>x.label):[];
@@ -394,6 +405,9 @@ async function run(req,{params}){
        if(!['organization','public-role'].includes(data.kind)&&v.id){const pinLinks=await must(db.from('gba_folder_links').select('id').eq('folder_id',v.id).eq('target_kind','pin').limit(1));if(pinLinks.length)return response({error:'Remove incident map links before changing folder type.'},400)}
       }
     }
+    if(kind==='networks'||kind==='folders'&&data.kind==='organization'){
+     if(Object.hasOwn(v,'marker_color')){if(!validMarkerColor(v.marker_color))return response({error:'Choose a valid marker color.'},400);data.marker_color=markerColor(v.marker_color)}
+    }else if(kind==='folders'){data.marker_color='#ffffff'}
     if(Object.hasOwn(v,'preview_media_id')){if(!await validPreview(db,v.preview_media_id))return response({error:'Choose published Gallery media.'},400);data.preview_media_id=v.preview_media_id||null}
     const saved=v.id?await must(db.from(table).update(data).eq('id',v.id).select('id').single()):await must(db.from(table).insert(data).select('id').single());
     return response({ok:true,id:saved.id})

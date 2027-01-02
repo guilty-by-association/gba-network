@@ -34,7 +34,7 @@ export default function Admin({session,reloadRecords,onOpenRecord}){
  const resetReport=()=>editReport(empty);
  const clear=()=>{setSelected(null);setQuery('');setMessage('')};
  const change=(key,value)=>setDraft(d=>({...d,[key]:value}));
- const save=(published)=>perform(async()=>{if(!attest)throw Error('Confirm the editorial standard before saving.');await request('/api/admin/reports','POST',{...draft,tags:tagText.split(',').map(t=>t.trim()).filter(Boolean),published,attest});resetReport()},published?'Report Published.':'Draft Saved.');
+ const save=(published)=>perform(async()=>{if(published&&!attest)throw Error('Confirm the editorial standard before publishing.');await request('/api/admin/reports','POST',{...draft,tags:tagText.split(',').map(t=>t.trim()).filter(Boolean),published,attest});resetReport()},published?'Report Published.':'Draft Saved.');
  if(!session?.staff)return <p>Staff Access Required.</p>;
  const visibleReports=reports.filter(r=>(r.title+' '+(r.tags||[]).join(' ')).toLowerCase().includes(query.toLowerCase()));
  const simpleKind=tab==='Announcements'?'announcements':null;

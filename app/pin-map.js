@@ -1,4 +1,5 @@
 'use client';
+import {markerColor} from '../lib/group-marker-colors.mjs';
 import {useEffect,useRef,useState} from 'react';
 import {feature} from 'topojson-client';
 import world from 'world-atlas/countries-110m.json';
@@ -47,7 +48,7 @@ export default function PinMap({pins=[],editor=false,active=false,draft=null,sel
  useEffect(()=>{
   if(!ready||!layer.current||!Lref.current)return;const L=Lref.current;
   layer.current.clearLayers();markers.current.clear();
-  const icon=(selected=false)=>L.divIcon({className:selected?'standalone-pin standalone-pin-selected':'standalone-pin',html:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 32" width="20" height="27" aria-hidden="true"><path d="M12 1.5C6 1.5 1.5 6.2 1.5 12c0 7.1 7.3 14.7 10.5 18.3C15.2 26.7 22.5 19.1 22.5 12 22.5 6.2 18 1.5 12 1.5Z" fill="#fff" stroke="#171717" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="11.8" r="3.5" fill="#171717"/></svg>',iconSize:[20,27],iconAnchor:[10,26]});
+  const icon=(selected=false,color='#ffffff')=>L.divIcon({className:selected?'standalone-pin standalone-pin-selected':'standalone-pin',html:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 32" width="20" height="27" aria-hidden="true"><path d="M12 1.5C6 1.5 1.5 6.2 1.5 12c0 7.1 7.3 14.7 10.5 18.3C15.2 26.7 22.5 19.1 22.5 12 22.5 6.2 18 1.5 12 1.5Z" fill="'+markerColor(color)+'" stroke="#171717" stroke-width="1.7" stroke-linejoin="round"/><circle cx="12" cy="11.8" r="3.5" fill="#171717"/></svg>',iconSize:[20,27],iconAnchor:[10,26]});
   const previewBody=(p,full=false)=>{
    const body=document.createElement('div');body.className='gba-pin-popup';
    if(p.area_marker){const area=document.createElement('small');area.className='pin-label';area.textContent='Approximate incident area';body.append(area)}
@@ -64,7 +65,7 @@ export default function PinMap({pins=[],editor=false,active=false,draft=null,sel
   };
   pins.forEach(p=>{
    if(draft&&selectedId===p.id)return;
-   const marker=L.marker([p.latitude,p.longitude],{icon:icon(editor&&selectedId===p.id),interactive:true,keyboard:true,bubblingMouseEvents:false,alt:p.name||'Map Pin'});
+   const marker=L.marker([p.latitude,p.longitude],{icon:icon(editor&&selectedId===p.id,p.marker_color),interactive:true,keyboard:true,bubblingMouseEvents:false,alt:p.name||'Map Pin'});
    marker.bindTooltip(previewBody(p),{direction:'top',offset:[0,-24],className:'gba-pin-tooltip'});
    if(editor)marker.on('click',()=>callback.current.onSelect?.(p));
    else marker.bindPopup(previewBody(p,true),{offset:[0,-22],maxWidth:340});
@@ -72,7 +73,7 @@ export default function PinMap({pins=[],editor=false,active=false,draft=null,sel
    layer.current.addLayer(marker)
   });
   if(editor&&draft){
-   const marker=L.marker([draft.latitude,draft.longitude],{icon:icon(true),draggable:active,keyboard:true,bubblingMouseEvents:false,alt:'Selected Pin'});
+   const marker=L.marker([draft.latitude,draft.longitude],{icon:icon(true,preview?.area_marker?preview.marker_color:null),draggable:active,keyboard:true,bubblingMouseEvents:false,alt:'Selected Pin'});
    marker.bindTooltip(previewBody(preview||{}),{direction:'top',offset:[0,-24],className:'gba-pin-tooltip'});
    marker.on('dragend',()=>{const l=marker.getLatLng();callback.current.onPick?.({latitude:l.lat,longitude:l.lng})});
    layer.current.addLayer(marker)
